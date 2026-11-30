@@ -207,6 +207,60 @@ export async function markAppointmentPaid(appointmentId: string): Promise<{
   }
 }
 
+/** Recebe o restante no balcão (agenda). Não altera status de presença. */
+export async function collectRemainingAppointment(
+  appointmentId: string,
+  payload: {
+    method: 'PIX' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'CASH'
+    amountCents?: number
+    idempotencyKey: string
+  },
+): Promise<{
+  newlyCreated: boolean
+  amountPaidCents: number
+  balanceCents: number
+  paymentStatus: string
+}> {
+  const response = await authFetch(`/appointments/${appointmentId}/collect-remaining`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return parseJson(response)
+}
+
+/**
+ * Registra reembolso Pix (ou outro método) feito fora do Mercado Pago.
+ * Só grava no ledger — nunca chama refund do gateway.
+ */
+export async function registerAppointmentRefund(
+  appointmentId: string,
+  payload: {
+    amountCents: number
+    refundedAt: string
+    method?: 'PIX' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'CASH'
+    notes?: string | null
+    receiptUrl?: string | null
+    idempotencyKey: string
+  },
+): Promise<{
+  recordId: string
+  newlyCreated: boolean
+  amountRefundedCents: number
+  occurredAt: string
+  paymentSummary: {
+    totalCents: number
+    receivedCents: number
+    balanceCents: number
+    situation: string
+  }
+}> {
+  const response = await authFetch(`/appointments/${appointmentId}/refunds`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return parseJson(response)
+}
+
 export async function blockAppointment(payload: {
   salonId: string
   professionalId: string
@@ -261,19 +315,37 @@ export async function fetchFinancials(
   return parseJson(response)
 }
 
-function reportQuery(filters: { from?: string; to?: string; month?: string; professionalId?: string }) {
+function reportQuery(filters: {
+  from?: string
+  to?: string
+  month?: string
+  professionalId?: string
+  appointmentStatus?: string
+  paymentStatus?: string
+  method?: string
+}) {
   const params = new URLSearchParams()
   if (filters.from) params.set('from', filters.from)
   if (filters.to) params.set('to', filters.to)
   if (filters.month) params.set('month', filters.month)
   if (filters.professionalId) params.set('professionalId', filters.professionalId)
+  if (filters.appointmentStatus) params.set('appointmentStatus', filters.appointmentStatus)
+  if (filters.paymentStatus) params.set('paymentStatus', filters.paymentStatus)
+  if (filters.method) params.set('method', filters.method)
   const qs = params.toString()
   return qs ? `?${qs}` : ''
 }
 
 export async function fetchFinancialSummary(
   salonId: string,
-  filters: { from?: string; to?: string; professionalId?: string },
+  filters: {
+    from?: string
+    to?: string
+    professionalId?: string
+    appointmentStatus?: string
+    paymentStatus?: string
+    method?: string
+  },
 ): Promise<FinancialSummary> {
   const response = await authFetch(`/financials/salon/${salonId}/summary${reportQuery(filters)}`)
   return parseJson(response)

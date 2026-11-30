@@ -16,7 +16,13 @@ export type PendingPaymentInfo = {
   professionalName: string
   date: string
   time: string
+  /** Valor cobrado agora (amountDueNow). */
   price: number
+  /** Total do serviço (opcional). */
+  totalPrice?: number
+  /** Restante a pagar no salão (opcional). */
+  remainderPrice?: number
+  collectMode?: 'FULL' | 'DEPOSIT_50'
 }
 
 type Props = {
@@ -169,7 +175,8 @@ export function BookingPaymentPending({
         if (!res.ok) return
         const json = await res.json()
         const status = String(json.paymentStatus || '').toUpperCase()
-        if (status === 'PAID') {
+        // AWAITING ≠ pago. Sucesso só com PAID (total) ou PARTIAL (entrada confirmada).
+        if (status === 'PAID' || status === 'PARTIAL') {
           markPaid()
           return
         }
@@ -276,7 +283,9 @@ export function BookingPaymentPending({
         </div>
         <h2 className="mb-2 text-2xl font-black text-slate-900 dark:text-white">Reserva Confirmada!</h2>
         <p className="mb-6 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-          Pagamento confirmado. Seu horário foi marcado com sucesso.
+          {pending.remainderPrice && pending.remainderPrice > 0
+            ? 'Entrada confirmada. Seu horário está reservado — o restante você paga no salão.'
+            : 'Pagamento confirmado. Seu horário foi marcado com sucesso.'}
         </p>
 
         <div className="mb-6 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-5 text-left dark:border-white/10 dark:bg-black/30">
@@ -301,11 +310,21 @@ export function BookingPaymentPending({
             </span>
           </div>
           <div className="flex items-center justify-between border-t border-slate-200 pt-3 text-xs font-bold dark:border-white/10">
-            <span className="uppercase tracking-wider text-slate-500">Valor</span>
+            <span className="uppercase tracking-wider text-slate-500">
+              {pending.remainderPrice && pending.remainderPrice > 0 ? 'Pago agora' : 'Valor'}
+            </span>
             <span className="text-sm font-black" style={{ color: brand }}>
               R$ {pending.price.toFixed(2)}
             </span>
           </div>
+          {pending.remainderPrice && pending.remainderPrice > 0 ? (
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="uppercase tracking-wider text-slate-500">Restante no salão</span>
+              <span className="text-sm font-black text-slate-800 dark:text-slate-200">
+                R$ {pending.remainderPrice.toFixed(2)}
+              </span>
+            </div>
+          ) : null}
         </div>
 
         <button
@@ -351,11 +370,21 @@ export function BookingPaymentPending({
             </span>
           </div>
           <div className="flex justify-between gap-3 border-t border-slate-200 pt-2 dark:border-white/10">
-            <span className="text-slate-500">Valor</span>
+            <span className="text-slate-500">
+              {pending.remainderPrice && pending.remainderPrice > 0 ? 'Pagar agora' : 'Valor'}
+            </span>
             <span className="font-black" style={{ color: brand }}>
               R$ {pending.price.toFixed(2)}
             </span>
           </div>
+          {pending.remainderPrice && pending.remainderPrice > 0 ? (
+            <div className="flex justify-between gap-3">
+              <span className="text-slate-500">Restante no salão</span>
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                R$ {pending.remainderPrice.toFixed(2)}
+              </span>
+            </div>
+          ) : null}
         </div>
 
         {pending.method === 'PIX' ? (

@@ -105,6 +105,14 @@ export type Appointment = {
   paymentMode?: 'STORE' | 'PIX' | 'CARD' | string | null
   paymentStatus?: 'NONE' | 'AWAITING' | 'PAID' | 'EXPIRED' | string | null
   financialRecord?: { paymentMethod?: string | null } | null
+  /** Total devido em centavos (listagem agenda). */
+  paymentTotalCents?: number
+  /** Já recebido líquido em centavos. */
+  paymentReceivedCents?: number
+  /** Saldo a receber em centavos. */
+  paymentBalanceCents?: number
+  /** Situação derivada: UNPAID | PARTIAL | PAID | AWAITING | EXPIRED | COVERED */
+  paymentSituation?: 'UNPAID' | 'PARTIAL' | 'PAID' | 'AWAITING' | 'EXPIRED' | 'COVERED' | string
 }
 
 export type CanceledAppointmentsResult = {
@@ -155,6 +163,21 @@ export type FinancialSummary = {
     gatewayFees: number
     net: number
     count: number
+  }
+  /**
+   * Métricas de caixa do período (por occurredAt).
+   * Recebido ≠ lucro — gateway fees ficam em services/subscriptions.
+   */
+  cash?: {
+    totalReceived: number
+    refundsSum: number
+    receivedMinusRefunds: number
+    partialCount: number
+    activeBalanceDue: number
+    basis: {
+      movementDateField: 'occurredAt'
+      period: { from: string; to: string }
+    }
   }
 }
 
@@ -279,6 +302,12 @@ export type SalonSettings = {
   bookingPrimaryColor?: string | null
   /** Minutos entre as opções de início. A duração do serviço é outra coisa. */
   bookingSlotIntervalMinutes?: number
+  /** Permite cliente pagar entrada de 50% online no agendamento. */
+  allowOnlineDeposit50?: boolean
+  /** Exige pagamento online (bloqueia “pagar na loja”). Só faz sentido com allowOnlineDeposit50. */
+  requireOnlineDeposit?: boolean
+  /** Espelho público: ['FULL'] ou ['FULL','DEPOSIT_50']. */
+  paymentCollectModes?: Array<'FULL' | 'DEPOSIT_50' | string>
   instagramUrl?: string | null
   queueMode?: boolean
   queueAutoAdvance?: boolean

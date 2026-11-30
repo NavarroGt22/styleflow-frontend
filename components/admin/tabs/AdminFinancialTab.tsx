@@ -8,9 +8,10 @@ import {
   RefreshCw,
   Scissors,
   ShoppingCart,
+  Undo2,
   X,
 } from 'lucide-react'
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AdminButton,
   AdminEmpty,
@@ -41,6 +42,7 @@ import {
   fetchFinancials,
   fetchProducts,
   fetchProfessionals,
+  registerAppointmentRefund,
   sellProduct,
 } from '@/lib/admin/api'
 
@@ -187,6 +189,7 @@ export default function AdminFinancialTab({ salonId, lightMode = false }: AdminT
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
   const [reportError, setReportError] = useState('')
   const [generatingPdf, setGeneratingPdf] = useState(false)
+  const [refundDialogOpen, setRefundDialogOpen] = useState(false)
 
   const activeRange = customRange ?? monthRange(monthKey)
   const scopedProfessionalId = professionalId === ALL_PROFESSIONALS ? undefined : professionalId
@@ -310,10 +313,21 @@ export default function AdminFinancialTab({ salonId, lightMode = false }: AdminT
           ? Number(summary.services.netAfterGateway)
           : summary.services.gross - gatewayFees
 
+      const cashRows: string[][] = summary.cash
+        ? [
+            ['Recebido (caixa)', money(summary.cash.totalReceived)],
+            ['Reembolsos', money(summary.cash.refundsSum)],
+            ['Recebido − reembolsos', money(summary.cash.receivedMinusRefunds)],
+            ['Parciais (qtd.)', String(summary.cash.partialCount)],
+            ['Saldo em aberto', money(summary.cash.activeBalanceDue)],
+          ]
+        : []
+
       autoTable(doc, {
         startY: 38,
         head: [['Resumo', 'Valor']],
         body: [
+          ...cashRows,
           ['Valor bruto (serviços)', money(summary.services.gross)],
           ['Taxas gateway (MP)', money(gatewayFees)],
           ['Líquido após gateway', money(netAfterGateway)],
@@ -382,10 +396,20 @@ export default function AdminFinancialTab({ salonId, lightMode = false }: AdminT
 
   function downloadFaturamentoCsv() {
     if (!summary) return
+    const cashRows: string[][] = summary.cash
+      ? [
+          ['Recebido (caixa)', String(summary.cash.totalReceived)],
+          ['Reembolsos', String(summary.cash.refundsSum)],
+          ['Recebido − reembolsos', String(summary.cash.receivedMinusRefunds)],
+          ['Parciais (qtd.)', String(summary.cash.partialCount)],
+          ['Saldo em aberto', String(summary.cash.activeBalanceDue)],
+        ]
+      : []
     const rows = [
       ['Item', 'Valor'],
       ['Período', periodLabel(summary.period.from, summary.period.to)],
       ['Escopo', scopeLabel],
+      ...cashRows,
       ['Serviços — bruto', String(summary.services.gross)],
       ['Serviços — taxas gateway', String(summary.services.gatewayFees || 0)],
       ['Serviços — líquido após gateway', String(summary.services.netAfterGateway ?? summary.services.gross)],
@@ -601,6 +625,16 @@ export default function AdminFinancialTab({ salonId, lightMode = false }: AdminT
                   </button>
                   <button
                     type="button"
+                    onClick={() => setRefundDialogOpen(true)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[10px] font-bold uppercase tracking-wide ${
+                      lightMode ? 'border-slate-200 text-slate-600' : 'border-slate-600 text-slate-300'
+                    }`}
+                  >
+                    <Undo2 className="size-3.5" />
+                    Registrar reembolso realizado
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleGeneratePdf}
                     disabled={generatingPdf}
                     className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-white shadow-md disabled:opacity-60"
@@ -620,6 +654,39 @@ export default function AdminFinancialTab({ salonId, lightMode = false }: AdminT
                   </button>
                 </div>
               </div>
+
+              {summary.cash ? (
+                <div className={`rounded-2xl border p-4 ${cardBorder}`}>
+                  <div className="mb-3">
+                    <h4 className={`text-[10px] font-bold uppercase tracking-[0.14em] ${muted}`}>
+                      Caixa do período
+                    </h4>
+                    <p className={`mt-1 text-xs ${muted}`}>
+                      Movimentos por data da devolução/recebimento. Recebido não é lucro — taxas gateway ficam no balanço de serviços.
+                    </p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                    <AdminStat lightMode={lightMode} label="Recebido" value={money(summary.cash.totalReceived)} />
+                    <AdminStat
+                      lightMode={lightMode}
+                      label="Reembolsos"
+                      value={money(summary.cash.refundsSum)}
+                      tone="danger"
+                    />
+                    <AdminStat
+                      lightMode={lightMode}
+                      label="Recebido − reembolsos"
+                      value={money(summary.cash.receivedMinusRefunds)}
+                    />
+                    <AdminStat lightMode={lightMode} label="Parciais" value={String(summary.cash.partialCount)} />
+                    <AdminStat
+                      lightMode={lightMode}
+                      label="Saldo em aberto"
+                      value={money(summary.cash.activeBalanceDue)}
+                    />
+                  </div>
+                </div>
+              ) : null}
 
               <div className={`rounded-2xl border p-4 ${cardBorder}`}>
                 <h4 className={`mb-3 text-[10px] font-bold uppercase tracking-[0.14em] ${muted}`}>
@@ -788,8 +855,220 @@ export default function AdminFinancialTab({ salonId, lightMode = false }: AdminT
         </div>
       ) : null}
 
+      {refundDialogOpen ? (
+        <RefundDialog
+          lightMode={lightMode}
+          onClose={() => setRefundDialogOpen(false)}
+          onSuccess={() => {
+            setRefundDialogOpen(false)
+            void loadReports({ silent: true })
+          }}
+        />
+      ) : null}
+
       {confirmDialog}
     </section>
+  )
+}
+
+function defaultRefundedAtLocal() {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** datetime-local → ISO com offset (Zod .datetime()). */
+function localDateTimeToIso(value: string) {
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toISOString()
+}
+
+function reaisToCents(raw: string) {
+  const normalized = raw.trim().replace(/\s/g, '').replace(',', '.')
+  const reais = Number(normalized)
+  if (!Number.isFinite(reais) || reais <= 0) return null
+  return Math.round(reais * 100)
+}
+
+function RefundDialog({
+  lightMode,
+  onClose,
+  onSuccess,
+}: {
+  lightMode: boolean
+  onClose: () => void
+  onSuccess: () => void
+}) {
+  const idempotencyRef = useRef<string | null>(null)
+  const [appointmentId, setAppointmentId] = useState('')
+  const [amountReais, setAmountReais] = useState('')
+  const [refundedAt, setRefundedAt] = useState(defaultRefundedAtLocal)
+  const [notes, setNotes] = useState('')
+  const [receiptUrl, setReceiptUrl] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (submitting) return
+
+    const id = appointmentId.trim()
+    if (!id) {
+      setError('Informe o ID do agendamento.')
+      return
+    }
+    const amountCents = reaisToCents(amountReais)
+    if (amountCents == null) {
+      setError('Informe um valor válido em R$.')
+      return
+    }
+    const refundedAtIso = localDateTimeToIso(refundedAt)
+    if (!refundedAtIso) {
+      setError('Informe a data/hora da devolução.')
+      return
+    }
+
+    if (!idempotencyRef.current) {
+      idempotencyRef.current = `refund:${id}:${Date.now()}`
+    }
+
+    setSubmitting(true)
+    setError('')
+    try {
+      await registerAppointmentRefund(id, {
+        amountCents,
+        refundedAt: refundedAtIso,
+        method: 'PIX',
+        notes: notes.trim() || null,
+        receiptUrl: receiptUrl.trim() || null,
+        idempotencyKey: idempotencyRef.current,
+      })
+      idempotencyRef.current = null
+      onSuccess()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao registrar reembolso.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
+      <button
+        type="button"
+        aria-label="Fechar"
+        className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <div
+        className={`relative z-[71] max-h-[90vh] w-full overflow-y-auto rounded-t-2xl border p-5 shadow-2xl sm:max-w-md sm:rounded-2xl ${
+          lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'
+        }`}
+      >
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h3 className={`text-lg font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+              Registrar reembolso realizado
+            </h3>
+            <p className={`mt-0.5 text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+              Só registra o Pix devolvido fora do Mercado Pago — não estorna no gateway.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar"
+            onClick={onClose}
+            className={`grid size-8 place-items-center rounded-lg ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div>
+            <label className={labelClass(lightMode)}>ID do agendamento</label>
+            <input
+              type="text"
+              value={appointmentId}
+              onChange={(e) => {
+                setAppointmentId(e.target.value)
+                idempotencyRef.current = null
+              }}
+              className={inputClass(lightMode)}
+              placeholder="Cole o ID do horário"
+              required
+              autoComplete="off"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelClass(lightMode)}>Valor (R$)</label>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={amountReais}
+                onChange={(e) => {
+                  setAmountReais(e.target.value)
+                  idempotencyRef.current = null
+                }}
+                className={inputClass(lightMode)}
+                placeholder="0,00"
+                required
+              />
+            </div>
+            <div>
+              <label className={labelClass(lightMode)}>Método</label>
+              <input type="text" value="PIX" readOnly className={inputClass(lightMode)} />
+            </div>
+          </div>
+          <div>
+            <label className={labelClass(lightMode)}>Data/hora da devolução</label>
+            <input
+              type="datetime-local"
+              value={refundedAt}
+              onChange={(e) => {
+                setRefundedAt(e.target.value)
+                idempotencyRef.current = null
+              }}
+              className={inputClass(lightMode)}
+              required
+            />
+          </div>
+          <div>
+            <label className={labelClass(lightMode)}>Notas (opcional)</label>
+            <textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className={`${inputClass(lightMode)} min-h-[72px] resize-y`}
+              maxLength={500}
+              rows={3}
+            />
+          </div>
+          <div>
+            <label className={labelClass(lightMode)}>URL do comprovante (opcional)</label>
+            <input
+              type="url"
+              value={receiptUrl}
+              onChange={(e) => setReceiptUrl(e.target.value)}
+              className={inputClass(lightMode)}
+              placeholder="https://..."
+            />
+          </div>
+
+          {error ? <AdminError message={error} /> : null}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <AdminButton type="button" variant="ghost" onClick={onClose} className="h-10 px-3 text-xs">
+              Cancelar
+            </AdminButton>
+            <AdminButton type="submit" disabled={submitting} className="h-10 px-3 text-xs">
+              {submitting ? 'Registrando...' : 'Registrar reembolso'}
+            </AdminButton>
+          </div>
+        </form>
+      </div>
+    </div>
   )
 }
 

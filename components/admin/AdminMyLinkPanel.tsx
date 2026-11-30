@@ -76,18 +76,20 @@ function Toggle({
   title,
   description,
   lightMode,
+  disabled = false,
 }: {
   checked: boolean
   onChange: (value: boolean) => void
   title: string
   description: string
   lightMode: boolean
+  disabled?: boolean
 }) {
   return (
     <div
       className={`rounded-2xl border p-4 ${
         lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#142035]'
-      }`}
+      } ${disabled ? 'opacity-55' : ''}`}
     >
       <div className="flex items-start gap-3">
         <button
@@ -95,8 +97,11 @@ function Toggle({
           role="switch"
           aria-checked={checked}
           aria-label={title}
-          onClick={() => onChange(!checked)}
-          className={`mt-0.5 h-6 w-11 shrink-0 rounded-full p-0.5 transition ${
+          disabled={disabled}
+          onClick={() => {
+            if (!disabled) onChange(!checked)
+          }}
+          className={`mt-0.5 h-6 w-11 shrink-0 rounded-full p-0.5 transition disabled:cursor-not-allowed ${
             checked ? 'bg-emerald-500' : lightMode ? 'bg-slate-300' : 'bg-slate-600'
           }`}
         >
@@ -142,10 +147,14 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
     bookingShareMessage: '',
     bookingPrimaryColor: '',
     bookingSlotIntervalMinutes: 30,
+    allowOnlineDeposit50: false,
+    requireOnlineDeposit: false,
   })
 
   const applySalon = useCallback((data: SalonSettings) => {
     setSalon(data)
+    const allow = data.allowOnlineDeposit50 ?? false
+    const require = allow ? (data.requireOnlineDeposit ?? false) : false
     setForm({
       slug: data.slug || '',
       bookingLinkEnabled: data.bookingLinkEnabled ?? true,
@@ -159,6 +168,8 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
       bookingShareMessage: data.bookingShareMessage || '',
       bookingPrimaryColor: data.bookingPrimaryColor || data.tenant?.primaryColor || '#d5a85c',
       bookingSlotIntervalMinutes: data.bookingSlotIntervalMinutes ?? 30,
+      allowOnlineDeposit50: allow,
+      requireOnlineDeposit: require,
     })
   }, [])
 
@@ -274,6 +285,8 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
     setSuccess('')
     try {
       const slug = form.slug.trim().toLowerCase()
+      const allowDeposit = form.allowOnlineDeposit50
+      const requireDeposit = allowDeposit ? form.requireOnlineDeposit : false
       const payload: Record<string, unknown> = {
         bookingLinkEnabled: form.bookingLinkEnabled,
         bookingMaxDaysAhead: form.bookingMaxDaysAhead,
@@ -286,6 +299,8 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
         bookingShareMessage: form.bookingShareMessage.trim() || null,
         bookingPrimaryColor: form.bookingPrimaryColor || null,
         bookingSlotIntervalMinutes: form.bookingSlotIntervalMinutes,
+        allowOnlineDeposit50: allowDeposit,
+        requireOnlineDeposit: requireDeposit,
       }
       if (slug && slug !== salon?.slug) payload.slug = slug
 
@@ -671,6 +686,35 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
                   onChange={(v) => setForm((f) => ({ ...f, bookingSuccessGif: v }))}
                   title="Comemoração no final do agendamento"
                   description="Seus clientes verão uma animação de comemoração após a confirmação do agendamento?"
+                />
+
+                <Toggle
+                  lightMode={lightMode}
+                  checked={form.allowOnlineDeposit50}
+                  onChange={(v) =>
+                    setForm((f) => ({
+                      ...f,
+                      allowOnlineDeposit50: v,
+                      requireOnlineDeposit: v ? f.requireOnlineDeposit : false,
+                    }))
+                  }
+                  title="Permitir entrada de 50% no agendamento online"
+                  description="O cliente pode escolher pagar 50% agora (Pix/cartão) e o restante no salão."
+                />
+
+                <Toggle
+                  lightMode={lightMode}
+                  checked={form.requireOnlineDeposit}
+                  disabled={!form.allowOnlineDeposit50}
+                  onChange={(v) =>
+                    setForm((f) => ({
+                      ...f,
+                      requireOnlineDeposit: v,
+                      allowOnlineDeposit50: v ? true : f.allowOnlineDeposit50,
+                    }))
+                  }
+                  title="Exigir depósito online"
+                  description="O cliente não pode escolher “pagar na loja”; só Pix ou cartão (entrada 50% ou valor total)."
                 />
 
                 <div>

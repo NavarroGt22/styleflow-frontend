@@ -38,8 +38,33 @@ import {
 import { isCutLikeService } from '@/lib/admin/service-helpers';
 
 type ClientPaymentMode = 'STORE' | 'PIX' | 'CARD';
+type PaymentCollectMode = 'FULL' | 'DEPOSIT_50';
 
 type OfferSlot = { time: string; available: boolean; startTime?: string; endTime?: string };
+
+/** Mesma regra do backend: dueNow = floor(totalCents/2). */
+function quoteCollect(totalReais: number, mode: PaymentCollectMode) {
+  const totalCents = Math.max(0, Math.round(Number(totalReais) * 100));
+  if (mode === 'FULL') {
+    return {
+      dueNowCents: totalCents,
+      remainderCents: 0,
+      dueNow: totalCents / 100,
+      remainder: 0,
+    };
+  }
+  const dueNowCents = Math.floor(totalCents / 2);
+  const remainderCents = totalCents - dueNowCents;
+  return {
+    dueNowCents,
+    remainderCents,
+    dueNow: dueNowCents / 100,
+    remainder: remainderCents / 100,
+  };
+}
+
+const GENERIC_DEPOSIT_POLICY =
+  'Cancelamento ou falta: a entrada pode não ser reembolsada, conforme a política do salão. Em caso de dúvida, fale com a barbearia.';
 
 type AvailabilityQuote = {
   totalPrice: number | null
@@ -266,6 +291,7 @@ export default function PublicSalonPage() {
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [bookingSuccess, setBookingSuccess] = useState<any>(null);
   const [paymentMode, setPaymentMode] = useState<ClientPaymentMode | null>(null);
+  const [paymentCollectMode, setPaymentCollectMode] = useState<PaymentCollectMode>('FULL');
   const [pendingPayment, setPendingPayment] = useState<PendingPaymentInfo | null>(null);
   /** AWAITING no servidor enquanto o usuário está no formulário (botão Concluir transação). */
   const [resumeHint, setResumeHint] = useState<{
@@ -854,11 +880,38 @@ export default function PublicSalonPage() {
     setSelectedDate('');
     setSelectedTime('');
     setPaymentMode(null);
+    setPaymentCollectMode('FULL');
     setCouponCode('');
     setAppliedCoupon(null);
     setUseCompanionCut(false);
     setCompanionName('');
   };
+
+  const allowOnlineDeposit50 = Boolean(data?.salon?.allowOnlineDeposit50);
+  const requireOnlineDeposit = Boolean(data?.salon?.requireOnlineDeposit);
+  const paymentCollectModes: PaymentCollectMode[] = Array.isArray(data?.salon?.paymentCollectModes)
+    ? (data.salon.paymentCollectModes as PaymentCollectMode[]).filter(
+        (m): m is PaymentCollectMode => m === 'FULL' || m === 'DEPOSIT_50'
+      )
+    : allowOnlineDeposit50
+      ? ['FULL', 'DEPOSIT_50']
+      : ['FULL'];
+  const depositPolicyText =
+    (typeof data?.salon?.depositPolicyText === 'string' && data.salon.depositPolicyText.trim()) ||
+    (typeof data?.salon?.bookingDepositPolicy === 'string' && data.salon.bookingDepositPolicy.trim()) ||
+    GENERIC_DEPOSIT_POLICY;
+
+  useEffect(() => {
+    if (!paymentCollectModes.includes(paymentCollectMode)) {
+      setPaymentCollectMode('FULL');
+    }
+  }, [paymentCollectModes.join(','), paymentCollectMode]);
+
+  useEffect(() => {
+    if (requireOnlineDeposit && paymentMode === 'STORE') {
+      setPaymentMode(null);
+    }
+  }, [requireOnlineDeposit, paymentMode]);
 
   /** Reabre tela de pagamento a partir de um AWAITING (storage ou API). */
   const openPendingFromAppointment = async (opts: {
@@ -870,6 +923,9 @@ export default function PublicSalonPage() {
     date?: string;
     time?: string;
     price?: number;
+    totalPrice?: number;
+    remainderPrice?: number;
+    collectMode?: PaymentCollectMode;
     qrCode?: string | null;
     copiaECola?: string;
     paymentUrl?: string;
@@ -928,6 +984,9 @@ export default function PublicSalonPage() {
       date: opts.date || '',
       time: opts.time || '',
       price: Number(opts.price ?? 0),
+      totalPrice: opts.totalPrice,
+      remainderPrice: opts.remainderPrice,
+      collectMode: opts.collectMode,
     });
     return true;
   };
@@ -961,7 +1020,7 @@ export default function PublicSalonPage() {
             const st = await stRes.json();
             const status = String(st.paymentStatus || '').toUpperCase();
             const exp = st.paymentExpiresAt || cached.expiresAt;
-            if (status === 'PAID') {
+            if (status === 'PAID' || status === 'PARTIAL') {
               clearPendingPaymentStorage(salonId);
             } else if (
               status === 'AWAITING' &&
@@ -1018,6 +1077,12 @@ export default function PublicSalonPage() {
           date,
           time,
           price: p.amount ?? p.quotedPrice ?? p.service?.price ?? 0,
+          totalPrice: p.quotedTotal,
+          remainderPrice: p.remainderAmount ?? 0,
+          collectMode:
+            p.paymentCollectMode === 'DEPOSIT_50' || p.paymentCollectMode === 'FULL'
+              ? p.paymentCollectMode
+              : undefined,
         });
         if (!ok && !cancelled) hintFromPending(p, mode);
       } catch {
@@ -1126,9 +1191,15 @@ export default function PublicSalonPage() {
         date,
         time,
         price: p.amount ?? p.quotedPrice ?? p.service?.price ?? cached?.price ?? 0,
-        qrCode: cachedPayment?.qrCode ?? null,
-        copiaECola: cachedPayment?.copiaECola,
-        paymentUrl: cachedPayment?.paymentUrl,
+        totalPrice: p.quotedTotal ?? cached?.totalPrice,
+        remainderPrice: p.remainderAmount ?? cached?.remainderPrice ?? 0,
+        collectMode:
+          p.paymentCollectMode === 'DEPOSIT_50' || p.paymentCollectMode === 'FULL'
+            ? p.paymentCollectMode
+            : cached?.collectMode,
+        qrCode: cached?.appointmentId === p.id ? cached?.qrCode ?? null : null,
+        copiaECola: cached?.appointmentId === p.id ? cached?.copiaECola : undefined,
+        paymentUrl: cached?.appointmentId === p.id ? cached?.paymentUrl : undefined,
       });
       if (!ok) throw new Error('O tempo do pagamento esgotou. Escolha o horário de novo.');
     } catch (err) {
@@ -1173,11 +1244,17 @@ export default function PublicSalonPage() {
     if (!paid) return;
     setBookingSuccess({
       appointment: { id: paid.appointmentId },
-      service: { name: paid.serviceName, price: paid.price },
+      service: {
+        name: paid.serviceName,
+        price: paid.totalPrice ?? paid.price,
+      },
       professional: { user: { name: paid.professionalName } },
       date: paid.date,
       time: paid.time,
       paidOnline: true,
+      paidNow: paid.price,
+      remainderPrice: paid.remainderPrice ?? 0,
+      collectMode: paid.collectMode,
     });
     dropPendingPayment();
     clearBookingForm();
@@ -1201,7 +1278,23 @@ export default function PublicSalonPage() {
     const coveredNow = Boolean(subscriptionQuote?.covered);
     const useSubscription = shouldUseSubscription(subscriptionQuote);
     if (!coveredNow && !paymentMode) {
-      setBookingError('Escolha como deseja pagar: Pix, cartão ou na loja.');
+      setBookingError(
+        requireOnlineDeposit
+          ? 'Escolha Pix ou cartão para pagar a entrada.'
+          : 'Escolha como deseja pagar: Pix, cartão ou na loja.'
+      );
+      return;
+    }
+    if (!coveredNow && requireOnlineDeposit && paymentMode === 'STORE') {
+      setBookingError('Este salão exige depósito online. Escolha Pix ou cartão.');
+      return;
+    }
+    if (
+      !coveredNow &&
+      paymentCollectMode === 'DEPOSIT_50' &&
+      !paymentCollectModes.includes('DEPOSIT_50')
+    ) {
+      setBookingError('Depósito de 50% não está disponível neste salão.');
       return;
     }
 
@@ -1234,6 +1327,9 @@ export default function PublicSalonPage() {
         ? availabilityQuote.totalPrice
         : selectedServices.reduce((sum, item) => sum + Number(item.price || 0), 0);
     const price = appliedCoupon?.quotedPrice ?? catalogTotal;
+    const collectForBooking: PaymentCollectMode =
+      coveredNow || paymentMode === 'STORE' ? 'FULL' : paymentCollectMode;
+    const quote = quoteCollect(Number(price) || 0, collectForBooking);
 
     // Fonte da verdade de preço/duração é o backend; enviamos só IDs + janela do slot.
     const payload: Record<string, unknown> = {
@@ -1244,6 +1340,7 @@ export default function PublicSalonPage() {
       startTime: start.toISOString(),
       endTime: end.toISOString(),
       paymentMode: coveredNow ? 'STORE' : paymentMode,
+      paymentCollectMode: collectForBooking,
       useSubscription,
     };
     if (companionCutActive) {
@@ -1268,6 +1365,14 @@ export default function PublicSalonPage() {
       const json = await res.json();
 
       if (!res.ok) {
+        if (json.code === 'DEPOSIT_REQUIRED' || res.status === 409) {
+          throw new Error(
+            json.error || 'Este salão exige depósito online. Escolha Pix ou cartão.'
+          );
+        }
+        if (json.code === 'DEPOSIT_NOT_ALLOWED') {
+          throw new Error(json.error || 'Depósito de 50% não está disponível neste salão.');
+        }
         throw new Error(json.error || 'Erro ao realizar o agendamento. Tente outro horário.');
       }
 
@@ -1298,8 +1403,7 @@ export default function PublicSalonPage() {
         return;
       }
 
-      if (!paymentMode) return;
-      // Pix / cartão: gera cobrança e abre tela de pagamento
+      // Pix / cartão: gera cobrança (amountDueNowCents no backend) — AWAITING ainda não é pago.
       const payRes = await fetch(apiUrl(`/appointments/${appointment.id}/pay`), {
         method: 'POST',
         headers: {
@@ -1333,9 +1437,18 @@ export default function PublicSalonPage() {
         );
       }
 
+      const dueNow =
+        appointment.amountDueNowCents != null
+          ? appointment.amountDueNowCents / 100
+          : quote.dueNow;
+      const remainder =
+        appointment.quotedTotalCents != null && appointment.amountDueNowCents != null
+          ? (appointment.quotedTotalCents - appointment.amountDueNowCents) / 100
+          : quote.remainder;
+
       applyPendingPayment({
         appointmentId: appointment.id,
-        method: paymentMode,
+        method: paymentMode as 'PIX' | 'CARD',
         qrCode: payJson.qrCode ?? null,
         copiaECola: payJson.copiaECola,
         paymentUrl: payJson.paymentUrl,
@@ -1344,7 +1457,10 @@ export default function PublicSalonPage() {
         professionalName: selectedProfessional.user.name,
         date: selectedDate,
         time: selectedTime,
-        price,
+        price: dueNow,
+        totalPrice: Number(price) || dueNow,
+        remainderPrice: remainder,
+        collectMode: collectForBooking,
       });
       // Mantém data/serviço; só remove o horário da seleção para não parecer “fantasma” se expirar
       setSelectedTime('');
@@ -1653,7 +1769,9 @@ export default function PublicSalonPage() {
                   {bookingSuccess.coveredBySubscription
                     ? 'Horário marcado na sua assinatura. Este atendimento não gera cobrança.'
                     : bookingSuccess.paidOnline
-                      ? 'Pagamento confirmado. Seu horário foi marcado com sucesso.'
+                      ? bookingSuccess.remainderPrice > 0
+                        ? 'Entrada confirmada. Seu horário está reservado — o restante você paga no salão.'
+                        : 'Pagamento confirmado. Seu horário foi marcado com sucesso.'
                       : 'Seu horário foi agendado com sucesso. Pague na loja no dia do atendimento.'}
                 </p>
 
@@ -1675,13 +1793,33 @@ export default function PublicSalonPage() {
                     <span className="text-sm client-accent-text">{bookingSuccess.time}</span>
                   </div>
                   <div className="flex items-center justify-between border-t border-slate-200 pt-3 text-xs font-bold dark:border-white/10">
-                    <span className="uppercase tracking-wider text-slate-500">Valor</span>
+                    <span className="uppercase tracking-wider text-slate-500">
+                      {bookingSuccess.paidOnline && bookingSuccess.remainderPrice > 0
+                        ? 'Total'
+                        : 'Valor'}
+                    </span>
                     <span className="text-sm font-black client-accent-text">
                       {bookingSuccess.coveredBySubscription
                         ? 'Incluso na assinatura'
                         : `R$ ${Number(bookingSuccess.service.price).toFixed(2)}`}
                     </span>
                   </div>
+                  {bookingSuccess.paidOnline && bookingSuccess.remainderPrice > 0 ? (
+                    <>
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span className="uppercase tracking-wider text-slate-500">Pago agora</span>
+                        <span className="text-sm font-black client-accent-text">
+                          R$ {Number(bookingSuccess.paidNow ?? 0).toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span className="uppercase tracking-wider text-slate-500">Restante no salão</span>
+                        <span className="text-sm font-black text-slate-800 dark:text-slate-200">
+                          R$ {Number(bookingSuccess.remainderPrice).toFixed(2)}
+                        </span>
+                      </div>
+                    </>
+                  ) : null}
                 </div>
 
                 <button
@@ -2234,6 +2372,117 @@ export default function PublicSalonPage() {
                         id="booking-payment-options"
                         className="space-y-2 border-t border-slate-100 pt-3 dark:border-white/10"
                       >
+                        {(() => {
+                          const sidebarTotal = Number(
+                            appliedCoupon?.quotedPrice ??
+                              selectedServices.reduce((sum, item) => {
+                                const coveredItem = subscriptionQuote?.items?.find(
+                                  (row) => row.serviceId === item.id
+                                )?.covered
+                                return coveredItem ? sum : sum + Number(item.price || 0)
+                              }, 0)
+                          )
+                          const sidebarQuote = quoteCollect(
+                            sidebarTotal,
+                            paymentCollectModes.includes(paymentCollectMode)
+                              ? paymentCollectMode
+                              : 'FULL'
+                          )
+                          return (
+                            <>
+                        {mySubscription && !selectedTime ? null : paymentCollectModes.includes(
+                          'DEPOSIT_50'
+                        ) ? (
+                          <div className="space-y-2">
+                            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                              Quanto pagar agora?
+                            </p>
+                            <div
+                              className={`grid grid-cols-2 gap-2 ${!selectedTime ? 'pointer-events-none opacity-45' : ''}`}
+                              role="radiogroup"
+                              aria-label="Valor a pagar agora"
+                            >
+                              {(
+                                [
+                                  {
+                                    id: 'DEPOSIT_50' as const,
+                                    label: 'Entrada 50%',
+                                    hint: `R$ ${sidebarQuote.dueNow.toFixed(2)} agora`,
+                                  },
+                                  {
+                                    id: 'FULL' as const,
+                                    label: 'Valor total',
+                                    hint: `R$ ${sidebarTotal.toFixed(2)}`,
+                                  },
+                                ] as const
+                              ).map(({ id, label, hint }) => {
+                                const active = paymentCollectMode === id
+                                const shownHint =
+                                  id === 'DEPOSIT_50'
+                                    ? `R$ ${quoteCollect(sidebarTotal, 'DEPOSIT_50').dueNow.toFixed(2)} agora`
+                                    : hint
+                                return (
+                                  <button
+                                    key={id}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={active}
+                                    disabled={!selectedTime}
+                                    onClick={() => {
+                                      setPaymentCollectMode(id)
+                                      setBookingError(null)
+                                    }}
+                                    className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                                      active
+                                        ? 'border-[var(--brand,#d5a85c)] bg-[color-mix(in_srgb,var(--brand,#d5a85c)_12%,transparent)]'
+                                        : 'border-slate-200 hover:border-slate-300 dark:border-white/10 dark:hover:border-white/20'
+                                    }`}
+                                  >
+                                    <span className="block text-sm font-bold text-slate-900 dark:text-white">
+                                      {label}
+                                    </span>
+                                    <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                                      {shownHint}
+                                    </span>
+                                  </button>
+                                )
+                              })}
+                            </div>
+                            <div className="space-y-1 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs dark:border-white/10 dark:bg-black/30">
+                              <div className="flex justify-between gap-2">
+                                <span className="text-slate-500">Pagar agora</span>
+                                <span className="font-bold client-accent-text">
+                                  R$ {sidebarQuote.dueNow.toFixed(2)}
+                                </span>
+                              </div>
+                              <div className="flex justify-between gap-2">
+                                <span className="text-slate-500">Restante no salão</span>
+                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                  R$ {sidebarQuote.remainder.toFixed(2)}
+                                </span>
+                              </div>
+                            </div>
+                            <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                              {depositPolicyText}
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="space-y-1 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs dark:border-white/10 dark:bg-black/30">
+                            <div className="flex justify-between gap-2">
+                              <span className="text-slate-500">Pagar agora</span>
+                              <span className="font-bold client-accent-text">
+                                R$ {sidebarTotal.toFixed(2)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-slate-500">Restante no salão</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                R$ 0,00
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
                         {mySubscription && !selectedTime ? null : (
                         <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
                           Como deseja pagar?
@@ -2267,7 +2516,9 @@ export default function PublicSalonPage() {
                           <p className="text-xs text-slate-500 dark:text-slate-400">
                             {mySubscription
                               ? 'Escolha o horário. Se o plano cobrir, você só confirma, sem cobrança.'
-                              : 'Escolha o horário acima para liberar Pix, cartão ou pagar na loja.'}
+                              : requireOnlineDeposit
+                                ? 'Escolha o horário acima para liberar Pix ou cartão (depósito online).'
+                                : 'Escolha o horário acima para liberar Pix, cartão ou pagar na loja.'}
                           </p>
                         ) : null}
                         {mySubscription && !selectedTime ? null : (
@@ -2283,21 +2534,26 @@ export default function PublicSalonPage() {
                                 label: 'Pix',
                                 hint: 'QR Code · 30 min',
                                 Icon: QrCode,
+                                disabled: false,
                               },
                               {
                                 id: 'CARD' as const,
                                 label: 'Cartão',
                                 hint: 'Crédito ou débito',
                                 Icon: CreditCard,
+                                disabled: false,
                               },
                               {
                                 id: 'STORE' as const,
                                 label: 'Pagar na loja',
-                                hint: 'Horário marcado agora',
+                                hint: requireOnlineDeposit
+                                  ? 'Indisponível — depósito online obrigatório'
+                                  : 'Horário marcado agora',
                                 Icon: Store,
+                                disabled: requireOnlineDeposit,
                               },
                             ] as const
-                          ).map(({ id, label, hint, Icon }) => {
+                          ).map(({ id, label, hint, Icon, disabled }) => {
                             const active = paymentMode === id
                             return (
                               <button
@@ -2305,13 +2561,16 @@ export default function PublicSalonPage() {
                                 type="button"
                                 role="radio"
                                 aria-checked={active}
-                                disabled={!selectedTime}
+                                disabled={!selectedTime || disabled}
                                 onClick={() => {
+                                  if (disabled) return
                                   setPaymentMode(id)
                                   setBookingError(null)
                                 }}
                                 className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
-                                  active
+                                  disabled
+                                    ? 'cursor-not-allowed border-slate-100 opacity-45 dark:border-white/5'
+                                    : active
                                     ? 'border-[var(--brand,#d5a85c)] bg-[color-mix(in_srgb,var(--brand,#d5a85c)_12%,transparent)]'
                                     : 'border-slate-200 bg-transparent hover:border-slate-300 dark:border-white/10 dark:hover:border-white/20'
                                 }`}
@@ -2346,6 +2605,9 @@ export default function PublicSalonPage() {
                           })}
                         </div>
                         )}
+                            </>
+                          )
+                        })()}
                       </div>
                       </>
                       )}

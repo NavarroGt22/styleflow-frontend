@@ -1,7 +1,7 @@
 'use client'
 
 import { CheckCircle2, Clock, Lock, Plus, Scissors, User, UserPlus } from 'lucide-react'
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import AdminCheckoutModal from '../AdminCheckoutModal'
 import QueuePermanentQrCard from '../QueuePermanentQrCard'
 import { AdminButton, AdminEmpty, AdminError, AdminLoading, AdminModal, inputClass, labelClass } from '../ui/AdminUi'
@@ -9,6 +9,7 @@ import { useConfirm } from '../ui/useConfirm'
 import type { AdminTabProps, Appointment, Professional, SalonSettings, Service } from '@/lib/admin/types'
 import {
   blockAppointment,
+  collectRemainingAppointment,
   createWalkInAppointment,
   fetchAppointments,
   fetchProfessionals,
@@ -20,6 +21,11 @@ import { resolveClientLink } from '@/lib/admin/platform-urls'
 import { getAdminSessionUser } from '@/lib/support/client'
 
 type WalkInPayment = 'PIX' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'CASH'
+
+type CollectModalState = {
+  apt: Appointment
+  afterStatus?: 'CONFIRMED'
+}
 
 function formatPhone(phone?: string) {
   if (!phone) return ''
@@ -34,8 +40,17 @@ function money(value?: number | null) {
   return `R$ ${Number(value).toFixed(2).replace('.', ',')}`
 }
 
+function moneyFromCents(cents?: number | null) {
+  if (cents == null || !Number.isFinite(Number(cents))) return 'R$ 0,00'
+  return money(Number(cents) / 100)
+}
+
 function appointmentServicePrice(apt: Appointment) {
   return apt.quotedPrice ?? apt.service?.price ?? null
+}
+
+function paymentBalanceCents(apt: Appointment) {
+  return Math.max(0, apt.paymentBalanceCents ?? 0)
 }
 
 function paymentMethodLabel(apt: Appointment): string | null {
@@ -49,8 +64,39 @@ function paymentMethodLabel(apt: Appointment): string | null {
   return String(raw)
 }
 
-function isClientPaid(apt: Appointment) {
+/** Quitado por completo (PARTIAL ≠ pago total). */
+function isFullyPaid(apt: Appointment) {
+  if (apt.coveredBySubscription || apt.paymentSituation === 'COVERED') return true
+  if (apt.paymentSituation === 'PAID') return true
+  if (apt.paymentSituation === 'PARTIAL') return false
+  if ((apt.paymentBalanceCents ?? 0) > 0) return false
   return Boolean(apt.paidAt) || apt.paymentStatus === 'PAID'
+}
+
+/** Já houve recebimento (inclui PARTIAL) — fluxo de presença. */
+function hasReceivedPayment(apt: Appointment) {
+  if (apt.paymentSituation === 'PARTIAL') return true
+  if ((apt.paymentReceivedCents ?? 0) > 0) return true
+  return isFullyPaid(apt)
+}
+
+function paymentSituationLabel(situation?: string | null) {
+  switch (situation) {
+    case 'PARTIAL':
+      return 'Parcial'
+    case 'PAID':
+      return 'Pago'
+    case 'AWAITING':
+      return 'Aguardando'
+    case 'EXPIRED':
+      return 'Expirado'
+    case 'COVERED':
+      return 'Assinatura'
+    case 'UNPAID':
+      return 'Não pago'
+    default:
+      return null
+  }
 }
 
 function StatusBadge({ apt }: { apt: Appointment }) {
@@ -76,7 +122,8 @@ function StatusBadge({ apt }: { apt: Appointment }) {
       </span>
     )
   }
-  if (isClientPaid(apt) && (status === 'PENDING' || status === 'CONFIRMED')) {
+  // PARTIAL ≠ “Cliente pagou”: presença fica Pendente/Confirmado; situação vai no badge de pagamento
+  if (isFullyPaid(apt) && (status === 'PENDING' || status === 'CONFIRMED')) {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-400">
         <CheckCircle2 className="size-3" /> Cliente pagou
@@ -107,9 +154,56 @@ function StatusBadge({ apt }: { apt: Appointment }) {
   return null
 }
 
+function PaymentSituationBadge({ apt }: { apt: Appointment }) {
+  const situation = apt.paymentSituation
+  if (!situation || situation === 'COVERED') return null
+  if (apt.coveredBySubscription) return null
+  const label = paymentSituationLabel(situation)
+  if (!label) return null
+
+  if (situation === 'PARTIAL') {
+    return (
+      <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-300">
+        Pagamento parcial
+      </span>
+    )
+  }
+  if (situation === 'PAID') {
+    // PENDING/CONFIRMED já usam “Cliente pagou” no StatusBadge
+    if (apt.status === 'PENDING' || apt.status === 'CONFIRMED') return null
+    return (
+      <span className="inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-300">
+        Pago
+      </span>
+    )
+  }
+  if (situation === 'AWAITING') {
+    return (
+      <span className="inline-flex items-center rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-300">
+        Aguardando
+      </span>
+    )
+  }
+  if (situation === 'EXPIRED') {
+    return (
+      <span className="inline-flex items-center rounded-full border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-red-300">
+        Expirado
+      </span>
+    )
+  }
+  if (situation === 'UNPAID') {
+    return (
+      <span className="inline-flex items-center rounded-full border border-slate-500/40 bg-slate-500/15 px-2.5 py-1 text-xs font-medium text-slate-300">
+        Não pago
+      </span>
+    )
+  }
+  return null
+}
+
 function PaymentMethodBadge({ apt }: { apt: Appointment }) {
   const label = paymentMethodLabel(apt)
-  if (!label || !isClientPaid(apt)) return null
+  if (!label || !hasReceivedPayment(apt)) return null
   return (
     <span className="inline-flex items-center rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-xs font-bold text-indigo-300">
       {label}
@@ -117,25 +211,75 @@ function PaymentMethodBadge({ apt }: { apt: Appointment }) {
   )
 }
 
+function PaymentBalanceSummary({ apt, muted }: { apt: Appointment; muted: string }) {
+  if (apt.status === 'BLOCKED') return null
+  if (
+    apt.paymentTotalCents == null &&
+    apt.paymentReceivedCents == null &&
+    apt.paymentBalanceCents == null
+  ) {
+    return null
+  }
+  return (
+    <p className={`text-xs ${muted}`}>
+      Total {moneyFromCents(apt.paymentTotalCents)} · Recebido {moneyFromCents(apt.paymentReceivedCents)} ·
+      Saldo{' '}
+      <span className={paymentBalanceCents(apt) > 0 ? 'font-semibold text-amber-400' : 'font-semibold text-emerald-400'}>
+        {moneyFromCents(apt.paymentBalanceCents)}
+      </span>
+    </p>
+  )
+}
+
+function CollectRemainingButton({
+  apt,
+  submitting,
+  onCollect,
+}: {
+  apt: Appointment
+  submitting: boolean
+  onCollect: () => void
+}) {
+  const balance = paymentBalanceCents(apt)
+  if (apt.status === 'BLOCKED' || apt.status === 'COMPLETED') return null
+  if (apt.status !== 'PENDING' && apt.status !== 'CONFIRMED') return null
+  if (balance <= 0 && apt.paymentSituation !== 'PARTIAL') return null
+
+  return (
+    <button
+      type="button"
+      disabled={balance <= 0 || submitting}
+      onClick={onCollect}
+      className="min-h-11 w-full rounded-xl border border-amber-500/40 px-3 py-2.5 text-sm font-bold text-amber-400 transition hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0 sm:w-auto sm:rounded-lg sm:py-1.5 sm:text-xs"
+    >
+      {submitting ? 'Recebendo...' : `Receber restante — ${moneyFromCents(balance)}`}
+    </button>
+  )
+}
+
 function AppointmentActions({
   apt,
+  collecting,
   onConfirm,
   onCancel,
   onCheckout,
   onUnblock,
   onNoShow,
+  onCollectRemaining,
 }: {
   apt: Appointment
+  collecting: boolean
   onConfirm: () => void
   onCancel: () => void
   onCheckout: () => void
   onUnblock: () => void
   onNoShow: () => void
+  onCollectRemaining: () => void
 }) {
   const requestCancel = onCancel
-  const paid = isClientPaid(apt)
+  const paid = hasReceivedPayment(apt)
 
-  // Pago online/loja: permanece na agenda; barbeiro marca presença ou falta
+  // Pago (total ou parcial): permanece na agenda; barbeiro marca presença ou falta
   if (paid && (apt.status === 'PENDING' || apt.status === 'CONFIRMED')) {
     return (
       <div className="flex flex-wrap gap-2">
@@ -163,6 +307,7 @@ function AppointmentActions({
         >
           Cliente não veio
         </button>
+        <CollectRemainingButton apt={apt} submitting={collecting} onCollect={onCollectRemaining} />
       </div>
     )
   }
@@ -216,6 +361,7 @@ function AppointmentActions({
           Desbloquear
         </button>
       )}
+      <CollectRemainingButton apt={apt} submitting={collecting} onCollect={onCollectRemaining} />
     </div>
   )
 }
@@ -228,6 +374,10 @@ export default function AdminAgendaTab({ salonId, lightMode = false }: AdminTabP
   const [filter, setFilter] = useState<'PENDING' | 'COMPLETED'>('PENDING')
   const [checkoutApt, setCheckoutApt] = useState<Appointment | null>(null)
   const [salon, setSalon] = useState<SalonSettings | null>(null)
+  const [collectModal, setCollectModal] = useState<CollectModalState | null>(null)
+  const [collectMethod, setCollectMethod] = useState<WalkInPayment>('CASH')
+  const [collectSubmitting, setCollectSubmitting] = useState(false)
+  const collectIdempotencyRef = useRef<string | null>(null)
   const { confirm, confirmDialog } = useConfirm(lightMode)
   const sessionUser = getAdminSessionUser()
   /** Dono/admin/atendimento: visão do salão (escolhe barbeiro no avulso / bloqueio). */
@@ -258,6 +408,19 @@ export default function AdminAgendaTab({ salonId, lightMode = false }: AdminTabP
     }
   }, [salonId])
 
+  function openCollectModal(apt: Appointment, afterStatus?: 'CONFIRMED') {
+    collectIdempotencyRef.current = `collect:${apt.id}:${Date.now()}`
+    setCollectMethod('CASH')
+    setCollectModal({ apt, afterStatus })
+    setError('')
+  }
+
+  function closeCollectModal() {
+    if (collectSubmitting) return
+    setCollectModal(null)
+    collectIdempotencyRef.current = null
+  }
+
   async function requestCancel(apt: Appointment) {
     const ok = await confirm({
       message:
@@ -267,6 +430,7 @@ export default function AdminAgendaTab({ salonId, lightMode = false }: AdminTabP
       confirmLabel: 'Sim, cancelar',
       cancelLabel: 'Voltar',
     })
+    // Cancelar: só status — sem refund / collect
     if (ok) handleStatus(apt.id, 'CANCELED_BY_SALON')
   }
 
@@ -277,7 +441,26 @@ export default function AdminAgendaTab({ salonId, lightMode = false }: AdminTabP
       cancelLabel: 'Voltar',
       danger: true,
     })
+    // Não veio: só status — sem refund
     if (ok) handleStatus(apt.id, 'NO_SHOW')
+  }
+
+  async function requestConfirmPresence(apt: Appointment) {
+    const balance = paymentBalanceCents(apt)
+    if (balance > 0) {
+      const paidRemaining = await confirm({
+        title: 'Cliente veio',
+        message: `Pagou os ${moneyFromCents(balance)} restantes?`,
+        confirmLabel: 'Sim, pagou',
+        cancelLabel: 'Não',
+        danger: false,
+      })
+      if (paidRemaining) {
+        openCollectModal(apt, 'CONFIRMED')
+        return
+      }
+    }
+    await handleStatus(apt.id, 'CONFIRMED')
   }
 
   async function requestUnblock(apt: Appointment) {
@@ -287,6 +470,60 @@ export default function AdminAgendaTab({ salonId, lightMode = false }: AdminTabP
       danger: false,
     })
     if (ok) handleStatus(apt.id, 'CANCELED_BY_SALON')
+  }
+
+  async function handleCollectSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (!collectModal || collectSubmitting) return
+    const { apt, afterStatus } = collectModal
+    const balance = paymentBalanceCents(apt)
+    if (balance <= 0) {
+      setError('Não há saldo a receber neste horário.')
+      return
+    }
+
+    if (!collectIdempotencyRef.current) {
+      collectIdempotencyRef.current = `collect:${apt.id}:${Date.now()}`
+    }
+    const idempotencyKey = collectIdempotencyRef.current
+
+    setCollectSubmitting(true)
+    setError('')
+    try {
+      const result = await collectRemainingAppointment(apt.id, {
+        method: collectMethod,
+        idempotencyKey,
+      })
+      setItems((current) =>
+        current.map((row) =>
+          row.id === apt.id
+            ? {
+                ...row,
+                paymentReceivedCents: result.amountPaidCents,
+                paymentBalanceCents: result.balanceCents,
+                paymentSituation: result.balanceCents <= 0 ? 'PAID' : 'PARTIAL',
+                paymentStatus: result.paymentStatus,
+                paidAt: result.balanceCents <= 0 ? row.paidAt || new Date().toISOString() : row.paidAt,
+              }
+            : row,
+        ),
+      )
+      setCollectModal(null)
+      collectIdempotencyRef.current = null
+      setSuccess(
+        result.balanceCents <= 0
+          ? 'Restante recebido — horário quitado.'
+          : `Recebido. Saldo restante: ${moneyFromCents(result.balanceCents)}.`,
+      )
+      if (afterStatus === 'CONFIRMED') {
+        await handleStatus(apt.id, 'CONFIRMED')
+      }
+      await load({ silent: true })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao receber restante.')
+    } finally {
+      setCollectSubmitting(false)
+    }
   }
   const [blockOpen, setBlockOpen] = useState(false)
   const [professionals, setProfessionals] = useState<Professional[]>([])
@@ -652,6 +889,7 @@ export default function AdminAgendaTab({ salonId, lightMode = false }: AdminTabP
                     </div>
                     <div className="flex flex-col items-end gap-1">
                       <StatusBadge apt={apt} />
+                      <PaymentSituationBadge apt={apt} />
                       <PaymentMethodBadge apt={apt} />
                     </div>
                   </div>
@@ -702,16 +940,19 @@ export default function AdminAgendaTab({ salonId, lightMode = false }: AdminTabP
                         Profissional:{' '}
                         <span className={title}>{apt.professional?.user?.name || 'Não informado'}</span>
                       </p>
+                      <PaymentBalanceSummary apt={apt} muted={muted} />
                     </div>
                   )}
 
                   <AppointmentActions
                     apt={apt}
-                    onConfirm={() => handleStatus(apt.id, 'CONFIRMED')}
+                    collecting={collectSubmitting && collectModal?.apt.id === apt.id}
+                    onConfirm={() => void requestConfirmPresence(apt)}
                     onCancel={() => requestCancel(apt)}
                     onCheckout={() => setCheckoutApt(apt)}
                     onUnblock={() => requestUnblock(apt)}
                     onNoShow={() => void requestNoShow(apt)}
+                    onCollectRemaining={() => openCollectModal(apt)}
                   />
                 </article>
               )
@@ -797,20 +1038,26 @@ export default function AdminAgendaTab({ salonId, lightMode = false }: AdminTabP
                         {apt.professional?.user?.name || 'Não informado'}
                       </td>
                       <td className="p-4">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <StatusBadge apt={apt} />
-                          <PaymentMethodBadge apt={apt} />
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusBadge apt={apt} />
+                            <PaymentSituationBadge apt={apt} />
+                            <PaymentMethodBadge apt={apt} />
+                          </div>
+                          <PaymentBalanceSummary apt={apt} muted={muted} />
                         </div>
                       </td>
                       <td className="p-4">
                         <div className="flex justify-end">
                           <AppointmentActions
                             apt={apt}
-                            onConfirm={() => handleStatus(apt.id, 'CONFIRMED')}
+                            collecting={collectSubmitting && collectModal?.apt.id === apt.id}
+                            onConfirm={() => void requestConfirmPresence(apt)}
                             onCancel={() => requestCancel(apt)}
                             onCheckout={() => setCheckoutApt(apt)}
                             onUnblock={() => requestUnblock(apt)}
                             onNoShow={() => void requestNoShow(apt)}
+                            onCollectRemaining={() => openCollectModal(apt)}
                           />
                         </div>
                       </td>
@@ -831,6 +1078,43 @@ export default function AdminAgendaTab({ salonId, lightMode = false }: AdminTabP
           onClose={() => setCheckoutApt(null)}
           onSuccess={() => handleCheckoutSuccess(checkoutApt.id)}
         />
+      ) : null}
+
+      {collectModal ? (
+        <AdminModal
+          title="Receber restante"
+          onClose={closeCollectModal}
+          lightMode={lightMode}
+        >
+          <form onSubmit={handleCollectSubmit} className="space-y-4">
+            <p className={`text-sm ${muted}`}>
+              Cobrar {moneyFromCents(paymentBalanceCents(collectModal.apt))} de{' '}
+              {collectModal.apt.customer?.user?.name || 'cliente'} no balcão. Não conclui o corte.
+            </p>
+            <div>
+              <label className={labelClass(lightMode)}>Forma de pagamento</label>
+              <select
+                value={collectMethod}
+                onChange={(e) => setCollectMethod(e.target.value as WalkInPayment)}
+                className={inputClass(lightMode)}
+                disabled={collectSubmitting}
+              >
+                <option value="CASH">Dinheiro</option>
+                <option value="PIX">PIX</option>
+                <option value="CREDIT_CARD">Cartão crédito</option>
+                <option value="DEBIT_CARD">Cartão débito</option>
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <AdminButton type="button" variant="ghost" disabled={collectSubmitting} onClick={closeCollectModal}>
+                Cancelar
+              </AdminButton>
+              <AdminButton type="submit" disabled={collectSubmitting || paymentBalanceCents(collectModal.apt) <= 0}>
+                {collectSubmitting ? 'Recebendo...' : `Confirmar — ${moneyFromCents(paymentBalanceCents(collectModal.apt))}`}
+              </AdminButton>
+            </div>
+          </form>
+        </AdminModal>
       ) : null}
 
       {blockOpen ? (
