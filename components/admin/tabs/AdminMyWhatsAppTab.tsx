@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, QrCode, RefreshCw, Smartphone, Wifi, WifiOff } from 'lucide-react'
 import { authFetch } from '@/lib/api'
 import {
@@ -93,6 +93,7 @@ export default function AdminMyWhatsAppTab({
 }: AdminTabProps & { embedded?: boolean }) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const loadRequestId = useRef(0)
   const [evoBusy, setEvoBusy] = useState(false)
   const [testing, setTesting] = useState(false)
   const [error, setError] = useState('')
@@ -132,17 +133,26 @@ export default function AdminMyWhatsAppTab({
   }
 
   async function load() {
+    const requestId = ++loadRequestId.current
     setLoading(true)
     setError('')
     try {
       const res = await authFetch('/professionals/me/whatsapp')
-      if (!res.ok) throw new Error('Falha ao carregar WhatsApp.')
-      const json = (await res.json()) as WhatsAppMine
+      const json = (await res.json().catch(() => ({}))) as WhatsAppMine & { error?: string }
+      if (requestId !== loadRequestId.current) return
+      if (!res.ok) {
+        throw new Error(
+          json.error ||
+            (res.status === 404
+              ? 'Perfil profissional não encontrado. Faça login com um barbeiro ou vincule o dono a um perfil.'
+              : `Falha ao carregar WhatsApp (${res.status}).`),
+        )
+      }
       setData(json)
       setSource(json.source)
       setWhatsappNumber(json.whatsappNumber || '')
       setEvolutionInstance(json.evolutionInstance || '')
-      setBookingTemplate(json.templates.whatsappBookingTemplate || '')
+      setBookingTemplate(json.templates?.whatsappBookingTemplate || '')
       setEvoStatus({
         configured: json.evolutionConfigured !== false,
         connected: false,
@@ -160,15 +170,18 @@ export default function AdminMyWhatsAppTab({
         })
       } else if (json.source === 'PROPRIO' && json.evolutionInstance?.trim()) {
         try {
-          setEvoStatus(await fetchMyEvolutionWhatsAppStatus())
+          const status = await fetchMyEvolutionWhatsAppStatus()
+          if (requestId !== loadRequestId.current) return
+          setEvoStatus(status)
         } catch {
           /* badge fica em unknown */
         }
       }
     } catch (err) {
+      if (requestId !== loadRequestId.current) return
       setError(err instanceof Error ? err.message : 'Erro ao carregar.')
     } finally {
-      setLoading(false)
+      if (requestId === loadRequestId.current) setLoading(false)
     }
   }
 
@@ -266,6 +279,19 @@ export default function AdminMyWhatsAppTab({
     ? 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900'
     : 'w-full rounded-xl border border-slate-600 bg-[#0f1a2a] px-3 py-2 text-sm text-white'
   const gatewayUrl = data?.salon.whatsappGatewayUrl?.trim() || ''
+
+  if (!data) {
+    return (
+      <div className="space-y-4">
+        <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">
+          {error || 'Não foi possível carregar o WhatsApp.'}
+        </p>
+        <AdminButton type="button" onClick={() => void load()}>
+          Tentar de novo
+        </AdminButton>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-4">
@@ -493,10 +519,18 @@ export default function AdminMyWhatsAppTab({
           </p>
         </div>
       ) : (
-        <p className={`text-sm ${lightMode ? 'text-slate-600' : 'text-slate-400'}`}>
-          Remetente efetivo: instance do salão{' '}
-          <code>{data?.salon.whatsappEvolutionInstance || '(não configurada)'}</code>
-        </p>
+        <div className="space-y-2">
+          <p className={`text-sm ${lightMode ? 'text-slate-600' : 'text-slate-400'}`}>
+            Remetente efetivo: instance do salão{' '}
+            <code>{data.salon.whatsappEvolutionInstance || '(não configurada)'}</code>
+          </p>
+          {!data.salon.whatsappEvolutionInstance ? (
+            <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              Falta preencher a <strong>Instance Evolution do salão</strong> em CRM → Webhook. Sem isso o
+              envio em “usar padrão do salão” falha.
+            </p>
+          ) : null}
+        </div>
       )}
 
       {data?.effective ? (

@@ -625,6 +625,12 @@ export default function AdminMarketingTab({
     try {
       const minutes = Number(remindMinutes) || 10
       const phoneDigits = onlyDigits(evoPhone)
+      const instanceTrim = evolutionInstance.trim()
+      if (instanceTrim && (/https?:\/\//i.test(instanceTrim) || instanceTrim.includes('/'))) {
+        setError('Instance Evolution inválida: use só o nome (ex.: mcj_guiito), não a URL do n8n.')
+        setSaving(false)
+        return
+      }
       const updated = await updateSalon(salonId, {
         phone: phoneDigits.length >= 10 ? phoneDigits : evoPhone.trim() || null,
         queueNotifyClient: remindEnabled,
@@ -651,7 +657,13 @@ export default function AdminMarketingTab({
       })
       setSalon(updated)
       setEvoPhone(updated.phone || evoPhone)
-      setSuccess(crmPanel === 'webhook' ? 'Configurações do webhook salvas.' : 'Configurações de Marketing salvas.')
+      setEvolutionInstance(updated.whatsappEvolutionInstance || '')
+      setGatewayUrl(updated.whatsappGatewayUrl || gatewayUrl)
+      setSuccess(
+        crmPanel === 'webhook'
+          ? `Webhook salvo${updated.whatsappEvolutionInstance ? ` (instance: ${updated.whatsappEvolutionInstance})` : ''}.`
+          : 'Configurações de Marketing salvas.',
+      )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao salvar.')
     } finally {
@@ -1026,12 +1038,21 @@ export default function AdminMarketingTab({
               type="text"
               value={evolutionInstance}
               onChange={(e) => setEvolutionInstance(e.target.value)}
-              placeholder="ex.: mcj_guiito"
+              placeholder="mcj_guiito"
               className={inputClass(lightMode)}
+              autoComplete="off"
+              spellCheck={false}
             />
             <p className={`mt-1 text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-              Remetente padrão no payload n8n quando o profissional herda o WhatsApp do salão. Sem instance, o envio falha de forma explícita.
+              Só o <strong>nome da instance</strong> na Evolution (ex.: <code>mcj_guiito</code>) —{' '}
+              <strong>não</strong> cole a URL do webhook n8n. É o remetente padrão quando o profissional
+              herda o WhatsApp do salão.
             </p>
+            {/https?:\/\//i.test(evolutionInstance) || evolutionInstance.includes('/') ? (
+              <p className="mt-1 text-xs text-amber-300">
+                Isso parece uma URL. Apague e coloque só o nome da instance (sem https://).
+              </p>
+            ) : null}
           </div>
           <div className="sm:col-span-2">
             <div className="mb-1 flex items-center justify-between gap-3">
