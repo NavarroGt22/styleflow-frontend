@@ -141,12 +141,18 @@ export default function AdminMyWhatsAppTab({
       const json = (await res.json().catch(() => ({}))) as WhatsAppMine & { error?: string }
       if (requestId !== loadRequestId.current) return
       if (!res.ok) {
-        throw new Error(
-          json.error ||
-            (res.status === 404
-              ? 'Perfil profissional não encontrado. Faça login com um barbeiro ou vincule o dono a um perfil.'
-              : `Falha ao carregar WhatsApp (${res.status}).`),
-        )
+        const apiMsg = json.error || (json as { message?: string }).message
+        if (res.status === 401) {
+          throw new Error('Sessão expirada. Faça login de novo.')
+        }
+        if (res.status === 404) {
+          throw new Error(
+            apiMsg && apiMsg !== 'Not Found'
+              ? apiMsg
+              : 'Rota/perfil WhatsApp não encontrado. Confirme que a API local está no ar (porta 3333) e faça login de novo.',
+          )
+        }
+        throw new Error(apiMsg || `Falha ao carregar WhatsApp (${res.status}).`)
       }
       setData(json)
       setSource(json.source)
