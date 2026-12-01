@@ -111,6 +111,8 @@ export default function AdminSalonTab({
     faviconUrl: '',
     productCommissionEnabled: false,
     productCommissionRate: '10',
+    allowOnlineDeposit50: false,
+    requireOnlineDeposit: false,
     queueMode: false,
     queueAutoAdvance: false,
     queueAllowClientView: true,
@@ -150,6 +152,8 @@ export default function AdminSalonTab({
       faviconUrl: data.tenant?.faviconUrl || '',
       productCommissionEnabled: Boolean(data.productCommissionEnabled),
       productCommissionRate: String(data.productCommissionRate ?? 10),
+      allowOnlineDeposit50: Boolean(data.allowOnlineDeposit50),
+      requireOnlineDeposit: Boolean(data.allowOnlineDeposit50) && Boolean(data.requireOnlineDeposit),
       queueMode: Boolean(data.queueMode),
       queueAutoAdvance: Boolean(data.queueAutoAdvance),
       queueAllowClientView: data.queueAllowClientView !== false,
@@ -318,6 +322,8 @@ export default function AdminSalonTab({
         queueAllowSkip: form.queueAllowSkip,
         productCommissionEnabled: form.productCommissionEnabled,
         productCommissionRate: Number(form.productCommissionRate) || 10,
+        allowOnlineDeposit50: form.allowOnlineDeposit50,
+        requireOnlineDeposit: form.allowOnlineDeposit50 ? form.requireOnlineDeposit : false,
         primaryColor: form.primaryColor,
         customBrandName: form.customBrandName.trim() || null,
         historyText: form.historyText.slice(0, 800),
@@ -635,20 +641,84 @@ export default function AdminSalonTab({
           ) : null}
 
           {subTab === 'comissao' ? (
-            <div className={`space-y-4 rounded-2xl border p-6 ${lightMode ? 'border-indigo-100 bg-indigo-50/50' : 'border-indigo-900/40 bg-indigo-950/20'}`}>
-              <h4 className={`flex items-center gap-2 font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
-                <DollarSign className="size-4 text-indigo-600" /> Comissão sobre Vendas de Produtos Físicos
-              </h4>
-              <label className={`flex cursor-pointer items-center gap-3 text-sm font-medium ${lightMode ? 'text-slate-700' : 'text-slate-300'}`}>
-                <input type="checkbox" className={checkboxClass(lightMode)} checked={form.productCommissionEnabled} onChange={(e) => setForm({ ...form, productCommissionEnabled: e.target.checked })} />
-                Habilitar repasse de comissão de produtos para a equipe
-              </label>
-              {form.productCommissionEnabled ? (
-                <div>
-                  <label className={labelClass(lightMode)}>Taxa de Comissão Geral de Produtos (%)</label>
-                  <input value={form.productCommissionRate} onChange={(e) => setForm({ ...form, productCommissionRate: e.target.value.replace(/\D/g, '') })} placeholder="Ex: 10" className={`${inputClass(lightMode)} sm:w-1/3`} />
-                </div>
-              ) : null}
+            <div className="space-y-4">
+              <div className={`space-y-4 rounded-2xl border p-6 ${lightMode ? 'border-indigo-100 bg-indigo-50/50' : 'border-indigo-900/40 bg-indigo-950/20'}`}>
+                <h4 className={`flex items-center gap-2 font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+                  <DollarSign className="size-4 text-indigo-600" /> Pagamento no agendamento online
+                </h4>
+                <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                  Configuração global do salão (mesma opção do Meu link). Com a entrada de 50% ligada, o cliente escolhe pagar metade agora e o restante na loja.
+                </p>
+                <label className={`flex cursor-pointer items-start gap-3 text-sm font-medium ${lightMode ? 'text-slate-700' : 'text-slate-300'}`}>
+                  <input
+                    type="checkbox"
+                    className={`${checkboxClass(lightMode)} mt-0.5`}
+                    checked={form.allowOnlineDeposit50}
+                    onChange={(e) => {
+                      const checked = e.target.checked
+                      setForm((current) => ({
+                        ...current,
+                        allowOnlineDeposit50: checked,
+                        requireOnlineDeposit: checked ? current.requireOnlineDeposit : false,
+                      }))
+                    }}
+                  />
+                  <span>
+                    Permitir entrada de 50% no agendamento online
+                    <span className={`mt-0.5 block text-xs font-normal ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                      Cliente pode pagar 50% agora (Pix/cartão) e o restante no salão.
+                    </span>
+                  </span>
+                </label>
+                <label
+                  className={`flex cursor-pointer items-start gap-3 text-sm font-medium ${
+                    form.allowOnlineDeposit50
+                      ? lightMode
+                        ? 'text-slate-700'
+                        : 'text-slate-300'
+                      : lightMode
+                        ? 'text-slate-400'
+                        : 'text-slate-500'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    className={`${checkboxClass(lightMode)} mt-0.5`}
+                    checked={form.requireOnlineDeposit}
+                    disabled={!form.allowOnlineDeposit50}
+                    onChange={(e) => {
+                      const checked = e.target.checked
+                      setForm((current) => ({
+                        ...current,
+                        requireOnlineDeposit: checked,
+                        allowOnlineDeposit50: checked ? true : current.allowOnlineDeposit50,
+                      }))
+                    }}
+                  />
+                  <span>
+                    Exigir depósito online
+                    <span className={`mt-0.5 block text-xs font-normal ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                      Bloqueia “pagar na loja”; só Pix ou cartão (entrada 50% ou valor total).
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className={`space-y-4 rounded-2xl border p-6 ${lightMode ? 'border-indigo-100 bg-indigo-50/50' : 'border-indigo-900/40 bg-indigo-950/20'}`}>
+                <h4 className={`flex items-center gap-2 font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+                  <DollarSign className="size-4 text-indigo-600" /> Comissão sobre Vendas de Produtos Físicos
+                </h4>
+                <label className={`flex cursor-pointer items-center gap-3 text-sm font-medium ${lightMode ? 'text-slate-700' : 'text-slate-300'}`}>
+                  <input type="checkbox" className={checkboxClass(lightMode)} checked={form.productCommissionEnabled} onChange={(e) => setForm({ ...form, productCommissionEnabled: e.target.checked })} />
+                  Habilitar repasse de comissão de produtos para a equipe
+                </label>
+                {form.productCommissionEnabled ? (
+                  <div>
+                    <label className={labelClass(lightMode)}>Taxa de Comissão Geral de Produtos (%)</label>
+                    <input value={form.productCommissionRate} onChange={(e) => setForm({ ...form, productCommissionRate: e.target.value.replace(/\D/g, '') })} placeholder="Ex: 10" className={`${inputClass(lightMode)} sm:w-1/3`} />
+                  </div>
+                ) : null}
+              </div>
             </div>
           ) : null}
 
