@@ -18,7 +18,7 @@ import {
   updateAppointmentStatus,
 } from '@/lib/admin/api'
 import { resolveClientLink } from '@/lib/admin/platform-urls'
-import { getAdminSessionUser } from '@/lib/support/client'
+import { getSessionUser } from '@/lib/auth'
 
 type WalkInPayment = 'PIX' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'CASH'
 
@@ -334,15 +334,13 @@ function AppointmentActions({
       )}
       {apt.status === 'CONFIRMED' && (
         <>
-          {(
-            <button
-              type="button"
-              onClick={onCheckout}
-              className="min-h-11 flex-1 rounded-xl bg-emerald-500 px-3 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-600 sm:min-h-0 sm:flex-none sm:rounded-lg sm:py-1.5 sm:text-xs"
-            >
-              Finalizar & Cobrar
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onCheckout}
+            className="min-h-11 flex-1 rounded-xl bg-emerald-500 px-3 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-600 sm:min-h-0 sm:flex-none sm:rounded-lg sm:py-1.5 sm:text-xs"
+          >
+            Finalizar & Cobrar
+          </button>
           <button
             type="button"
             onClick={requestCancel}
@@ -379,7 +377,7 @@ export default function AdminAgendaTab({ salonId, lightMode = false }: AdminTabP
   const [collectSubmitting, setCollectSubmitting] = useState(false)
   const collectIdempotencyRef = useRef<string | null>(null)
   const { confirm, confirmDialog } = useConfirm(lightMode)
-  const sessionUser = getAdminSessionUser()
+  const sessionUser = getSessionUser()
   /** Dono/admin/atendimento: visão do salão (escolhe barbeiro no avulso / bloqueio). */
   const isSalonOperator =
     sessionUser?.role === 'OWNER' ||
@@ -787,19 +785,17 @@ export default function AdminAgendaTab({ salonId, lightMode = false }: AdminTabP
           >
             <Plus className="size-4" /> Bloquear Horário
           </button>
-          {(
-            <button
-              type="button"
-              onClick={() => void openWalkInModal()}
-              className={`inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-4 py-2.5 text-sm font-bold shadow-sm sm:min-h-0 sm:w-auto sm:py-2 ${
-                lightMode
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                  : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-              }`}
-            >
-              <UserPlus className="size-4" /> Cliente avulso
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => void openWalkInModal()}
+            className={`inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-4 py-2.5 text-sm font-bold shadow-sm sm:min-h-0 sm:w-auto sm:py-2 ${
+              lightMode
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+            }`}
+          >
+            <UserPlus className="size-4" /> Cliente avulso
+          </button>
           <div
             className={`grid grid-cols-2 gap-1 rounded-xl border p-1.5 ${
               lightMode ? 'border-gray-200 bg-gray-100' : 'border-slate-700 bg-slate-800'

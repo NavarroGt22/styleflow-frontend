@@ -37,10 +37,10 @@ async function parseLoginResponse(response: Response) {
     )
   }
 
-  return response.json() as Promise<{ error?: string; token?: string; refreshToken?: string; user?: unknown; platformManagementRequired?: boolean }>
+  return response.json() as Promise<{ error?: string; token?: string; refreshToken?: string; user?: unknown }>
 }
 
-export default function AdminLoginForm({ managementEnabled = false }: { managementEnabled?: boolean }) {
+export default function AdminLoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [email, setEmail] = useState('')
@@ -208,13 +208,6 @@ export default function AdminLoginForm({ managementEnabled = false }: { manageme
     setLoading(true)
 
     try {
-      const masterPath = searchParams.get('next') ?? ''
-      if (managementEnabled && /^\/platform\/super(?:\/|$)/.test(masterPath)) {
-        const response = await fetch('/api/platform/session', { method: 'POST', headers: { 'content-type': 'application/json', 'x-platform-csrf': '1' }, body: JSON.stringify({ email, password }) })
-        const data = await response.json()
-        if (!response.ok) throw new Error(data.error || 'Não foi possível entrar no Master.')
-        clearSession(); clearLoginLockout(email); router.replace(masterPath); return
-      }
       const response = await fetch(apiUrl('/auth/login'), {
         method: 'POST',
         // X-Custom-Host: o backend amarra o login ao endereço do painel.
@@ -259,12 +252,6 @@ export default function AdminLoginForm({ managementEnabled = false }: { manageme
         throw new Error(data.error || 'Não foi possível entrar.')
       }
 
-      if (managementEnabled && data.platformManagementRequired) {
-        const response = await fetch('/api/platform/session', { method: 'POST', headers: { 'content-type': 'application/json', 'x-platform-csrf': '1' }, body: JSON.stringify({ email, password }) })
-        const session = await response.json()
-        if (!response.ok) throw new Error(session.error || 'Não foi possível entrar no Master.')
-        clearSession(); clearLoginLockout(email); router.replace('/platform/super'); return
-      }
       if (!data.token || !data.refreshToken || !data.user) {
         throw new Error('Resposta de login inválida.')
       }
@@ -280,12 +267,6 @@ export default function AdminLoginForm({ managementEnabled = false }: { manageme
       }
 
       clearLoginLockout(email)
-      if (managementEnabled && user.role === 'SUPER_ADMIN') {
-        const response = await fetch('/api/platform/session', { method: 'POST', headers: { 'content-type': 'application/json', 'x-platform-csrf': '1' }, body: JSON.stringify({ email, password }) })
-        const session = await response.json()
-        if (!response.ok) throw new Error(session.error || 'Não foi possível entrar no Master.')
-        clearSession(); router.replace('/platform/super'); return
-      }
       setSession(data.token, data.refreshToken, user as Parameters<typeof setSession>[2])
 
       const next = searchParams.get('next')

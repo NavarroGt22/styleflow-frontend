@@ -15,7 +15,7 @@ import {
 import { useConfirm } from '../ui/useConfirm'
 import type { AdminTabProps, Professional } from '@/lib/admin/types'
 import { createProfessional, deleteProfessional, fetchSalonStaff, updateProfessional } from '@/lib/admin/api'
-import { getAdminSessionUser } from '@/lib/support/client'
+import { getSessionUser } from '@/lib/auth'
 
 function formatPhone(phone?: string | null) {
   if (!phone) return '—'
@@ -27,7 +27,7 @@ function formatPhone(phone?: string | null) {
 
 export default function AdminTeamTab({ salonId, lightMode = false, ownerUserId }: AdminTabProps) {
   const { confirm, confirmDialog } = useConfirm(lightMode)
-  const sessionUser = getAdminSessionUser()
+  const sessionUser = getSessionUser()
   const resolvedOwnerId = ownerUserId ?? sessionUser?.id
 
   const [team, setTeam] = useState<Professional[]>([])
@@ -130,11 +130,13 @@ export default function AdminTeamTab({ salonId, lightMode = false, ownerUserId }
         })
       } else if (editing) {
         await updateProfessional(editing.id, {
-          name: form.name, phone: form.phone, password: form.password || undefined,
+          name: form.name,
+          phone: form.phone,
           commissionRate: form.staffKind === 'RECEPTIONIST' ? 0 : Number(form.commissionRate),
           workStart: form.staffKind === 'BARBER' ? form.workStart : undefined,
           workEnd: form.staffKind === 'BARBER' ? form.workEnd : undefined,
           prepMinutes: form.staffKind === 'RECEPTIONIST' ? 0 : Number(form.prepMinutes) || 0,
+          password: form.password || undefined,
         })
       }
       setModal(null)
@@ -179,11 +181,9 @@ export default function AdminTeamTab({ salonId, lightMode = false, ownerUserId }
             Barbeiros e atendimento. Atendimento não aparece no agendamento do cliente.
           </p>
         </div>
-        {(
-          <AdminButton onClick={openCreate}>
-            <Plus className="size-4" /> Adicionar
-          </AdminButton>
-        )}
+        <AdminButton onClick={openCreate}>
+          <Plus className="size-4" /> Adicionar
+        </AdminButton>
       </div>
 
       {error ? (
@@ -264,21 +264,17 @@ export default function AdminTeamTab({ salonId, lightMode = false, ownerUserId }
                     </td>
                     <td className="px-4 py-4 align-top">
                       <div className="flex items-center gap-2">
-                        {(
-                          <AdminButton variant="soft" onClick={() => openEdit(member)} className="h-9 px-3 text-xs">
-                            <Pencil className="size-3.5" /> Editar
-                          </AdminButton>
-                        )}
-                        {(
-                          <AdminButton
-                            variant="danger"
-                            onClick={() => handleDelete(member)}
-                            className="h-9 w-9 px-0"
-                            disabled={isOwner}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </AdminButton>
-                        )}
+                        <AdminButton variant="soft" onClick={() => openEdit(member)} className="h-9 px-3 text-xs">
+                          <Pencil className="size-3.5" /> Editar
+                        </AdminButton>
+                        <AdminButton
+                          variant="danger"
+                          onClick={() => handleDelete(member)}
+                          className="h-9 w-9 px-0"
+                          disabled={isOwner}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </AdminButton>
                       </div>
                     </td>
                   </tr>
@@ -419,33 +415,31 @@ export default function AdminTeamTab({ salonId, lightMode = false, ownerUserId }
                 </p>
               </div>
             ) : null}
-            {(
-              <div>
-                <label className={labelClass(lightMode)}>
-                  {modal === 'create' ? 'Senha do funcionário' : 'Nova senha (opcional)'}
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={form.password}
-                    onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    autoComplete="new-password"
-                    className={`${inputClass(lightMode)} pr-11`}
-                    placeholder={modal === 'create' ? 'Mínimo 8 caracteres' : 'Deixe em branco para manter'}
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                    onClick={() => setShowPassword((v) => !v)}
-                    className={`absolute right-3 top-1/2 -translate-y-1/2 transition-colors ${
-                      lightMode ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </button>
-                </div>
+            <div>
+              <label className={labelClass(lightMode)}>
+                {modal === 'create' ? 'Senha do funcionário' : 'Nova senha (opcional)'}
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  autoComplete="new-password"
+                  className={`${inputClass(lightMode)} pr-11`}
+                  placeholder={modal === 'create' ? 'Mínimo 8 caracteres' : 'Deixe em branco para manter'}
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                  onClick={() => setShowPassword((v) => !v)}
+                  className={`absolute right-3 top-1/2 -translate-y-1/2 transition-colors ${
+                    lightMode ? 'text-slate-500 hover:text-slate-800' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
               </div>
-            )}
+            </div>
             <div className="flex justify-end gap-3 pt-2">
               <button type="button" onClick={() => setModal(null)} className="text-sm font-semibold text-slate-500">
                 Cancelar

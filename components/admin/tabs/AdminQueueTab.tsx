@@ -20,6 +20,7 @@ import type { AdminTabProps, Appointment, Professional, QueueEntry, QueueSession
 import { resolveQueuePublicUrl } from '@/lib/admin/platform-urls'
 import {
   addWalkInToQueue,
+  fetchMyProfessionalProfile,
   fetchProfessionals,
   fetchSalon,
   fetchServices,
@@ -28,7 +29,8 @@ import {
   skipQueueEntry,
   startNextInQueue,
 } from '@/lib/admin/api'
-import { getAdminSessionUser } from '@/lib/support/client'
+import { isEffectiveQueueMode } from '@/lib/admin/attendance-mode'
+import { getSessionUser } from '@/lib/auth'
 
 function localToday() {
   return new Date().toISOString().slice(0, 10)
@@ -73,7 +75,9 @@ function entryDuration(entry: QueueEntry) {
 
 export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, onNavigateTab }: AdminTabProps) {
   const { confirm, confirmDialog } = useConfirm(lightMode)
-  const isReceptionist = getAdminSessionUser()?.role === 'RECEPTIONIST'
+  const sessionUser = getSessionUser()
+  const isReceptionist = sessionUser?.role === 'RECEPTIONIST'
+  const isOwner = sessionUser?.role === 'OWNER' || sessionUser?.role === 'SUPER_ADMIN'
   const [salon, setSalon] = useState<{
     name?: string
     queueMode?: boolean
@@ -88,6 +92,7 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
   const [professionals, setProfessionals] = useState<Professional[]>([])
   const [services, setServices] = useState<Service[]>([])
   const [selectedProf, setSelectedProf] = useState('')
+  const [myProfessionalId, setMyProfessionalId] = useState<string | null>(null)
   const [session, setSession] = useState<QueueSession | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -99,6 +104,12 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
   const [checkoutAction, setCheckoutAction] = useState<'complete' | 'completeAndNext' | null>(null)
   const autoFinishTriggeredRef = useRef<string | null>(null)
 
+  const selectedProfessional = useMemo(
+    () => professionals.find((pro) => pro.id === selectedProf) ?? null,
+    [professionals, selectedProf],
+  )
+  const selectedInQueueMode = isEffectiveQueueMode(selectedProfessional, salon)
+
   async function loadBase() {
     if (!salonId) {
       setLoading(false)
@@ -108,15 +119,23 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
     setLoading(true)
     setError('')
     try {
-      const [salonData, team, svc] = await Promise.all([
+      const [salonData, team, svc, myProfile] = await Promise.all([
         fetchSalon(salonId),
         fetchProfessionals(salonId),
         fetchServices(salonId),
+        fetchMyProfessionalProfile().catch(() => null),
       ])
       setSalon(salonData)
       setProfessionals(team)
       setServices(svc.filter((s) => s.active))
-      if (!selectedProf && team[0]) setSelectedProf(team[0].id)
+      if (myProfile?.id) setMyProfessionalId(myProfile.id)
+      const preferredId =
+        (!isOwner && !isReceptionist && myProfile?.id && team.some((pro) => pro.id === myProfile.id)
+          ? myProfile.id
+          : null) ||
+        team[0]?.id ||
+        ''
+      if (!selectedProf && preferredId) setSelectedProf(preferredId)
       if (!walkInServiceIds.length && svc[0]) setWalkInServiceIds([svc[0].id])
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar fila.')
@@ -140,8 +159,9 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
   }, [salonId])
 
   useEffect(() => {
-    if (salon?.queueMode && selectedProf) loadSession(selectedProf)
-  }, [selectedProf, salon?.queueMode])
+    if (selectedInQueueMode && selectedProf) loadSession(selectedProf)
+    else setSession(null)
+  }, [selectedProf, selectedInQueueMode])
 
   const waiting = useMemo(
     () => (session?.entries ?? []).filter((e) => e.status === 'WAITING'),
@@ -257,8 +277,12 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
   }
 
   if (loading) return <AdminLoading lightMode={lightMode} />
+  if (!salon) {
+    return error ? <AdminError message={error} /> : <AdminLoading lightMode={lightMode} />
+  }
 
-  if (!salon?.queueMode) {
+  if (!selectedInQueueMode) {
+    const isSelf = Boolean(myProfessionalId && selectedProf === myProfessionalId)
     return (
       <div
         className={`rounded-2xl border p-8 text-center shadow-sm ${
@@ -267,15 +291,36 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
       >
         <Clock className="mx-auto mb-4 size-12 text-slate-400" />
         <h2 className={`mb-2 text-xl font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>
-          Fila Dinâmica Desativada
+          Fila dinâmica indisponível neste contexto
         </h2>
         <p className={`mx-auto mb-6 max-w-md text-sm ${lightMode ? 'text-gray-500' : 'text-slate-400'}`}>
-          Para utilizar o sistema de fila de atendimento dinâmico (sem hora marcada) com estimativas reativas de tempo
-          e painel público de vitrine de clientes, ative o Modo Fila nas configurações do salão.
+          {isSelf
+            ? 'Seu atendimento está em agenda com horário (ou herdando o padrão do salão). Em Meu link, escolha “Fila dinâmica” para atender sem hora marcada — isso não altera o padrão do estabelecimento.'
+            : salon?.queueMode
+              ? 'O profissional selecionado está em agenda com horário. Escolha outro barbeiro ou peça que ele altere a modalidade em Meu link.'
+              : 'O padrão do salão está em agenda. O dono pode ativar a fila em Meu Salão, ou o barbeiro pode escolher “Fila dinâmica” no próprio Meu link.'}
         </p>
-        <AdminButton onClick={() => onNavigateTab?.('salao', { salonSubTab: 'fila' })}>
-          Ir para Configurações do Salão
-        </AdminButton>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {isOwner ? (
+            <AdminButton onClick={() => onNavigateTab?.('salao', { salonSubTab: 'fila' })}>
+              Ir para Configurações do Salão
+            </AdminButton>
+          ) : null}
+          {professionals.length > 1 ? (
+            <select
+              value={selectedProf}
+              onChange={(e) => setSelectedProf(e.target.value)}
+              className={inputClass(lightMode)}
+            >
+              {professionals.map((pro) => (
+                <option key={pro.id} value={pro.id}>
+                  {pro.user?.name || 'Profissional'}
+                  {isEffectiveQueueMode(pro, salon) ? ' · fila' : ' · agenda'}
+                </option>
+              ))}
+            </select>
+          ) : null}
+        </div>
       </div>
     )
   }
@@ -318,6 +363,7 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
               {professionals.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.user?.name}
+                  {isEffectiveQueueMode(p, salon) ? ' · fila' : ' · agenda'}
                 </option>
               ))}
             </select>

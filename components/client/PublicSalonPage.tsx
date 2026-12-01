@@ -36,6 +36,7 @@ import {
   type BookingServiceOption,
 } from '@/lib/client/appointment-items';
 import { isCutLikeService } from '@/lib/admin/service-helpers';
+import { isEffectiveQueueMode } from '@/lib/admin/attendance-mode';
 
 type ClientPaymentMode = 'STORE' | 'PIX' | 'CARD';
 type PaymentCollectMode = 'FULL' | 'DEPOSIT_50';
@@ -652,6 +653,31 @@ export default function PublicSalonPage() {
     return data?.salon?.bookingCalendarMode === 'TODAY' ? 'TODAY' : 'WEEK';
   }, [selectedProfessional, data?.salon?.bookingCalendarMode]);
 
+  const selectedProInQueueMode = useMemo(
+    () => isEffectiveQueueMode(selectedProfessional, data?.salon),
+    [selectedProfessional, data?.salon?.queueMode, selectedProfessional?.attendanceMode],
+  );
+
+  const queuesForSelectedProfessional = useMemo(() => {
+    const list = (data?.queues ?? []) as QueueSession[];
+    if (!selectedProfessional?.id) return [];
+    return list.filter((q) => q.professionalId === selectedProfessional.id);
+  }, [data?.queues, selectedProfessional?.id]);
+
+  const publicQueuesEffective = useMemo(() => {
+    const list = (data?.queues ?? []) as QueueSession[];
+    if (!professionals.length) return list;
+    return list.filter((q) => {
+      if (q.professionalId) {
+        const pro = professionals.find((p) => p.id === q.professionalId);
+        if (pro) return isEffectiveQueueMode(pro, data?.salon);
+      }
+      if (q.attendanceMode === 'SCHEDULE') return false;
+      if (q.attendanceMode === 'QUEUE') return true;
+      return Boolean(data?.salon?.queueMode);
+    });
+  }, [data?.queues, data?.salon, professionals]);
+
   const lastProfessionalStorageKey = data?.salon?.id && currentUser?.id
     ? `sf_last_pro_${data.salon.id}_${currentUser.id}`
     : null;
@@ -1176,7 +1202,6 @@ export default function PublicSalonPage() {
         ? localDateTimeParts(p.startTime)
         : { date: cached?.date || '', time: cached?.time || '' };
 
-      const cachedPayment = cached && cached.appointmentId === p.id ? cached : null;
       const ok = await openPendingFromAppointment({
         appointmentId: p.id,
         method: mode,
@@ -1263,6 +1288,10 @@ export default function PublicSalonPage() {
   // Agendar horário (loja) ou iniciar pagamento online (Pix/cartão)
   const handleSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isEffectiveQueueMode(selectedProfessional, data?.salon)) {
+      setBookingError('Este profissional atende por fila dinâmica. Entre na fila dele abaixo.');
+      return;
+    }
     if (!selectedServices.length || !selectedProfessional || !selectedDate || !selectedTime) {
       setBookingError('Escolha pelo menos um serviço e complete o agendamento.');
       return;
@@ -1995,18 +2024,24 @@ export default function PublicSalonPage() {
                             setSelectedServices([]);
                             setCompatibleAddons([]);
                             setSelectedTime('');
+                            setSelectedDate('');
+                            setPaymentMode(null);
+                            setBookingError(null);
                           }}
                           className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 outline-none focus:ring-1 dark:border-white/10 dark:bg-black/30 dark:text-white"
                           style={{ '--tw-ring-color': brand } as React.CSSProperties}
                         >
                           <option value="" disabled>Selecione um profissional...</option>
-                          {professionals.map((p) => (
+                          {professionals.map((p) => {
+                            const byQueue = isEffectiveQueueMode(p, data?.salon)
+                            return (
                             <option key={p.id} value={p.id}>
                               {p.user.name}
                               {lastProfessionalId === p.id ? ' (seu barbeiro habitual)' : ''}
-                              {` — ${p.workStart} às ${p.workEnd}`}
+                              {byQueue ? ' — fila dinâmica' : ` — ${p.workStart} às ${p.workEnd}`}
                             </option>
-                          ))}
+                            )
+                          })}
                         </select>
 
                         {selectedProfessional && lastProfessionalId === selectedProfessional.id && (
@@ -2014,11 +2049,18 @@ export default function PublicSalonPage() {
                             Seu último barbeiro — já selecionado para você
                           </p>
                         )}
+                        {selectedProInQueueMode ? (
+                          <p className="rounded-lg border border-amber-500/30 bg-amber-50 px-3 py-2 text-[11px] font-medium leading-relaxed text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
+                            Este profissional atende por <strong>fila dinâmica</strong> (sem hora marcada). Use a fila
+                            dele abaixo para entrar sem escolher horário.
+                          </p>
+                        ) : null}
                       </div>
                     )}
                   </div>
 
-                  {/* SELEÇÃO DE SERVIÇOS (multi + adicionais) */}
+                  {/* SELEÇÃO DE SERVIÇOS (multi + adicionais) — só agenda com horário */}
+                  {!selectedProInQueueMode ? (
                   <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#1a1816]">
                     <h3 className="mb-3 flex items-center justify-between gap-2 text-[9px] font-bold tracking-[0.14em] text-slate-500 dark:text-slate-400">
                       <span><span className="client-accent-text">2</span> MONTE SEU ATENDIMENTO</span>
@@ -2144,8 +2186,10 @@ export default function PublicSalonPage() {
                       </div>
                     )}
                   </div>
+                  ) : null}
 
                   {/* SELEÇÃO DE DATA E HORÁRIO */}
+                  {!selectedProInQueueMode ? (
                   <BookingDateTimePicker
                     brandColor={primaryColor || '#d5a85c'}
                     openWeekdays={bookingWeekdaysForProfessional}
@@ -2184,14 +2228,26 @@ export default function PublicSalonPage() {
                     loadingSlots={loadingSlots}
                     disabled={!selectedProfessional || !selectedServices.length}
                   />
+                  ) : null}
 
                 </div>
 
                 <aside className="order-2 min-w-0 lg:order-none" id="booking-resumo">
                   <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 lg:sticky lg:top-[4.5rem] lg:z-30 dark:border-white/10 dark:bg-[#1a1816]">
                     <h3 className="mb-4 border-b border-slate-100 pb-3 text-[10px] font-bold uppercase tracking-widest client-accent-text dark:border-white/10">
-                      RESUMO DA RESERVA
+                      {selectedProInQueueMode ? 'FILA DINÂMICA' : 'RESUMO DA RESERVA'}
                     </h3>
+                    {selectedProInQueueMode ? (
+                      <div className="space-y-3 text-sm">
+                        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                          Sem horário marcado: entre na fila do barbeiro abaixo quando ela estiver aberta.
+                        </p>
+                        <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                          {selectedProfessional?.user?.name || 'Profissional'}
+                        </p>
+                      </div>
+                    ) : (
+                    <>
                     
                     {(bookingError || compositionIssue || availabilityQuote.error) && (
                       <div className="p-3 bg-red-50 dark:bg-red-950/20 border border-red-100 dark:border-red-950/30 rounded-xl text-xs text-red-600 dark:text-red-400 font-bold mb-4 leading-relaxed">
@@ -2657,10 +2713,144 @@ export default function PublicSalonPage() {
                         </span>
                       )}
                     </button>
+                    </>
+                    )}
                   </div>
                 </aside>
               </div>
             )
+          ) : null}
+
+          {selectedProInQueueMode ? (
+            <div className="mt-10" id="fila-do-profissional">
+              <DynamicQueueSection
+                queues={queuesForSelectedProfessional}
+                brandColor={primaryColor || '#d5a85c'}
+                brandName={brandName}
+                currentUser={currentUser}
+                salonSlug={salonSlug}
+                onJoin={(queue) => {
+                  setActiveQueueSession(queue);
+                  setIsJoinModalOpen(true);
+                  setJoinQueueError(null);
+                }}
+                onLeave={handleLeaveQueue}
+              />
+            </div>
+          ) : null}
+
+          {confirmDialog}
+
+          {isJoinModalOpen && activeQueueSession ? (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-fade-in">
+              <div className="bg-white dark:bg-slate-800 rounded-2xl border border-indigo-200/50 dark:border-slate-700 shadow-2xl max-w-md w-full overflow-hidden animate-scale-up">
+                <div className="p-6 bg-indigo-50/50 dark:bg-indigo-950/20 border-b border-gray-150 dark:border-slate-700 flex justify-between items-center">
+                  <div>
+                    <h3 className="text-lg font-black text-gray-950 dark:text-white">Entrar na Fila</h3>
+                    <p className="text-xs text-indigo-600 dark:text-indigo-400 font-bold mt-0.5">
+                      Profissional: {activeQueueSession.professionalName}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsJoinModalOpen(false);
+                      setActiveQueueSession(null);
+                      setSelectedQueueService(null);
+                    }}
+                    className="text-gray-400 hover:text-gray-650 dark:hover:text-white transition-colors cursor-pointer border-none bg-transparent text-xl font-bold"
+                  >
+                    &times;
+                  </button>
+                </div>
+                <form onSubmit={handleJoinQueue} className="p-6 space-y-6">
+                  {joinQueueSuccess ? (
+                    <div className="text-center py-6 animate-fade-in">
+                      <div className="w-16 h-16 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-500 rounded-full flex items-center justify-center mx-auto mb-4 animate-bounce">
+                        <CheckCircle size={32} />
+                      </div>
+                      <h4 className="font-extrabold text-gray-900 dark:text-white text-lg">Entrada Confirmada!</h4>
+                      <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">
+                        Prepare-se, você foi inserido na fila com sucesso.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <label className="text-xs font-black uppercase tracking-wider text-gray-400 dark:text-slate-500 block mb-3">
+                          Selecione o Serviço desejado
+                        </label>
+                        {displayServices.length === 0 ? (
+                          <p className="text-sm font-semibold text-gray-500 dark:text-slate-400 leading-relaxed">
+                            Nenhum serviço disponível para este profissional.
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-1 gap-2.5 max-h-60 overflow-y-auto pr-1">
+                            {displayServices.map((s: any) => {
+                              const isSelected = selectedQueueService?.id === s.id;
+                              return (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  onClick={() => setSelectedQueueService(s)}
+                                  className={`p-4 rounded-xl border text-left flex justify-between items-center transition-all cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-indigo-50/70 border-indigo-500 dark:bg-indigo-950/40 dark:border-indigo-500 shadow-md shadow-indigo-500/10'
+                                      : 'bg-slate-50/50 hover:bg-slate-100/50 border-gray-200 dark:bg-slate-900/30 dark:hover:bg-slate-900/60 dark:border-slate-700'
+                                  }`}
+                                >
+                                  <div>
+                                    <h5 className="font-bold text-gray-900 dark:text-white text-sm">{s.name}</h5>
+                                    <span className="text-[11px] text-gray-500 dark:text-slate-400 font-semibold mt-0.5 block">
+                                      Duração: {s.duration || 30} min
+                                    </span>
+                                  </div>
+                                  <span
+                                    className={`text-sm font-black block ${
+                                      isSelected
+                                        ? 'text-indigo-600 dark:text-indigo-400'
+                                        : 'text-emerald-600 dark:text-emerald-400'
+                                    }`}
+                                  >
+                                    R$ {Number(s.price).toFixed(2)}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                      {joinQueueError ? (
+                        <div className="p-3.5 bg-red-50 dark:bg-red-950/20 text-red-500 border border-red-200/50 dark:border-red-900/30 rounded-xl text-xs font-bold leading-relaxed flex items-start gap-2">
+                          <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                          <span>{joinQueueError}</span>
+                        </div>
+                      ) : null}
+                      <div className="flex gap-3 pt-3 border-t border-gray-150 dark:border-slate-700/60">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsJoinModalOpen(false);
+                            setActiveQueueSession(null);
+                            setSelectedQueueService(null);
+                          }}
+                          className="flex-1 px-4 py-3 border border-gray-250 hover:border-gray-300 dark:border-slate-700 dark:hover:border-slate-600 text-gray-500 dark:text-slate-350 rounded-xl text-xs font-extrabold transition-colors cursor-pointer bg-transparent"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={joinQueueLoading || !selectedQueueService}
+                          className="flex-1 px-4 py-3 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 disabled:from-gray-300 disabled:to-gray-400 disabled:text-gray-500 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 shadow-md shadow-indigo-500/20 disabled:shadow-none cursor-pointer border-none"
+                        >
+                          {joinQueueLoading ? 'Confirmando...' : 'Confirmar'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </form>
+              </div>
+            </div>
           ) : null}
 
           <footer className="mt-16 text-center">
@@ -2734,7 +2924,7 @@ export default function PublicSalonPage() {
         {confirmDialog}
 
         <DynamicQueueSection
-          queues={queues as QueueSession[]}
+          queues={publicQueuesEffective}
           brandColor={primaryColor || '#d5a85c'}
           brandName={brandName}
           currentUser={currentUser}

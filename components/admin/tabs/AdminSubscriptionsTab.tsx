@@ -30,7 +30,22 @@ type Benefit = {
   reserved: number
   consumed: number
   available: number
-  forfeited?: number
+  /** Cortes que venceram sem uso (≠ utilizado). */
+  forfeited: number
+}
+
+function plural(count: number, one: string, many: string) {
+  return count === 1 ? one : many
+}
+
+/** Ex.: "Corte: 4 concedidos · 1 utilizado · 1 vencido · 0 reservados · 2 disponíveis." */
+function benefitBalanceLine(benefit: Benefit, label: string) {
+  const forfeited = Number(benefit.forfeited) || 0
+  const granted = Number(benefit.granted) || 0
+  const consumed = Number(benefit.consumed) || 0
+  const reserved = Number(benefit.reserved) || 0
+  const available = Number(benefit.available) || 0
+  return `${label}: ${granted} ${plural(granted, 'concedido', 'concedidos')} · ${consumed} ${plural(consumed, 'utilizado', 'utilizados')} · ${forfeited} ${plural(forfeited, 'vencido', 'vencidos')} · ${reserved} ${plural(reserved, 'reservado', 'reservados')} · ${available} ${plural(available, 'disponível', 'disponíveis')}.`
 }
 
 type Plan = {
@@ -579,16 +594,16 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
           <div className="space-y-3">
             {plans.length === 0 ? <p className="text-sm text-slate-400">Nenhum plano ainda.</p> : plans.map((plan) => (
               <article key={plan.id} className={`rounded-2xl border p-4 ${lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'}`}>
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className={`font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>{plan.name}</p>
-                    <p className="text-sm text-slate-400">R$ {Number(plan.price).toFixed(2)} / mês</p>
+                <div className="flex flex-col gap-3">
+                  <div className="min-w-0">
+                    <p className={`truncate font-bold leading-snug ${lightMode ? 'text-slate-900' : 'text-white'}`}>{plan.name}</p>
+                    <p className="mt-0.5 text-sm text-slate-400">R$ {Number(plan.price).toFixed(2)} / mês</p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => startEdit(plan)}
-                      className={`rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase ${
+                      className={`inline-flex min-h-9 items-center rounded-full border px-3 py-1.5 text-[10px] font-bold uppercase ${
                         lightMode ? 'border-slate-200 text-slate-700' : 'border-slate-600 text-slate-200'
                       }`}
                     >
@@ -598,7 +613,12 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                       type="button"
                       onClick={() => togglePlan(plan)}
                       title={plan.availability === 'AVAILABLE' ? 'Clique para indisponibilizar novas contratações' : 'Clique para disponibilizar'}
-                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase transition hover:scale-105 ${
+                      aria-label={
+                        plan.availability === 'AVAILABLE'
+                          ? 'Desativar plano para novas contratações'
+                          : 'Ativar plano para novas contratações'
+                      }
+                      className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[10px] font-bold uppercase transition active:scale-95 ${
                         plan.availability === 'AVAILABLE'
                           ? lightMode
                             ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
@@ -608,7 +628,7 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                             : 'border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20'
                       }`}
                     >
-                      {plan.availability === 'AVAILABLE' ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
+                      {plan.availability === 'AVAILABLE' ? <CheckCircle2 className="size-3.5 shrink-0" /> : <XCircle className="size-3.5 shrink-0" />}
                       {plan.availability === 'AVAILABLE' ? 'Ativo' : 'Inativo'}
                     </button>
                   </div>
@@ -636,7 +656,15 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
         </div>
       ) : (
         <div className="space-y-3">
-          {subscribers.length === 0 ? <p className="text-sm text-slate-400">Nenhum assinante ainda.</p> : subscribers.map((subscriber) => (
+          {subscribers.length === 0 ? (
+            <p className="text-sm text-slate-400">Nenhum assinante ativo no momento.</p>
+          ) : (
+            <>
+              <p className={`text-[11px] leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                Lista da API (assinantes vigentes). <strong className={lightMode ? 'text-slate-700' : 'text-slate-200'}>Vencido</strong> = corte que perdeu a validade sem uso;{' '}
+                <strong className={lightMode ? 'text-slate-700' : 'text-slate-200'}>utilizado</strong> = corte já feito.
+              </p>
+              {subscribers.map((subscriber) => (
             <article key={subscriber.id} className={`rounded-2xl border p-4 ${lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'}`}>
               <p className={`font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>{subscriber.customer}</p>
               <p className="text-sm text-slate-400">{subscriber.name} · {subscriber.status} · pagamento {subscriber.paymentStatus || '—'}</p>
@@ -649,6 +677,7 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                   const label = benefitLabel(benefit)
                   const isCompanion =
                     benefit.serviceId === COMPANION_SERVICE_ID || benefit.kind === 'COMPANION'
+                  const displayLabel = isCompanion ? 'Acompanhamento' : label
                   return (
                     <li
                       key={benefit.serviceId}
@@ -657,12 +686,8 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                       }`}
                     >
                       <div className="min-w-0">
-                        <p className="font-semibold">
-                          {isCompanion ? 'Acompanhamento' : label}
-                        </p>
-                        <p className={lightMode ? 'text-slate-500' : 'text-slate-400'}>
-                          disponível {benefit.available} · reservado {benefit.reserved} · consumido{' '}
-                          {benefit.consumed} · concedido {benefit.granted}
+                        <p className={`leading-relaxed ${lightMode ? 'text-slate-600' : 'text-slate-300'}`}>
+                          {benefitBalanceLine(benefit, displayLabel)}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
@@ -674,7 +699,7 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                             setAdjustTarget({
                               subscriberId: subscriber.id,
                               serviceId: benefit.serviceId,
-                              label: isCompanion ? 'Acompanhamento' : label,
+                              label: displayLabel,
                               delta: -1,
                             })
                           }}
@@ -690,7 +715,7 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                             setAdjustTarget({
                               subscriberId: subscriber.id,
                               serviceId: benefit.serviceId,
-                              label: isCompanion ? 'Acompanhamento' : label,
+                              label: displayLabel,
                               delta: 1,
                             })
                           }}
@@ -704,7 +729,9 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                 })}
               </ul>
             </article>
-          ))}
+              ))}
+            </>
+          )}
         </div>
       )}
 

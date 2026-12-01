@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import QRCode from 'qrcode'
 import {
   ArrowLeft,
+  CalendarDays,
   Check,
   Copy,
   Download,
@@ -15,11 +16,17 @@ import {
   QrCode,
   Send,
   Share2,
+  Users,
   X,
 } from 'lucide-react'
-import { fetchSalon, updateSalon } from '@/lib/admin/api'
+import {
+  fetchMyProfessionalProfile,
+  fetchSalon,
+  updateMyAttendanceMode,
+  updateSalon,
+} from '@/lib/admin/api'
 import { resolveClientLink, isRealCustomDomain } from '@/lib/admin/platform-urls'
-import type { SalonSettings } from '@/lib/admin/types'
+import type { MyProfessionalProfile, ProfessionalAttendanceMode, SalonSettings } from '@/lib/admin/types'
 import { AdminError, AdminLoading, inputClass } from './ui/AdminUi'
 
 type Props = {
@@ -27,6 +34,10 @@ type Props = {
   salonSlug: string
   lightMode?: boolean
   onClose: () => void
+  /** Dono pode editar parâmetros do link do salão; barbeiro só compartilha + modalidade própria. */
+  canEditSalonLink?: boolean
+  /** false = esconde opção Fila (plano sem tabs.queue). */
+  queueFeatureEnabled?: boolean
 }
 
 type View = 'share' | 'config' | 'qr'
@@ -122,7 +133,23 @@ function Toggle({
   )
 }
 
-export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false, onClose }: Props) {
+function attendanceChoiceClass(lightMode: boolean, selected: boolean) {
+  if (selected) {
+    return lightMode
+      ? 'border-indigo-600 bg-indigo-50/60 ring-1 ring-indigo-600'
+      : 'border-indigo-400/70 bg-indigo-950/50 ring-1 ring-indigo-400/50'
+  }
+  return lightMode ? 'border-slate-200 bg-white' : 'border-slate-600 bg-[#0f1a2c]'
+}
+
+export default function AdminMyLinkPanel({
+  salonId,
+  salonSlug,
+  lightMode = false,
+  onClose,
+  canEditSalonLink = true,
+  queueFeatureEnabled = true,
+}: Props) {
   const [view, setView] = useState<View>('share')
   const [salon, setSalon] = useState<SalonSettings | null>(null)
   const [loading, setLoading] = useState(true)
@@ -133,6 +160,9 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
   const [qrDataUrl, setQrDataUrl] = useState('')
   const [moreOpen, setMoreOpen] = useState(false)
   const [toast, setToast] = useState('')
+  const [myProfile, setMyProfile] = useState<MyProfessionalProfile | null>(null)
+  const [attendanceMode, setAttendanceMode] = useState<ProfessionalAttendanceMode>('INHERIT')
+  const [attendanceSaving, setAttendanceSaving] = useState(false)
 
   const [form, setForm] = useState({
     slug: salonSlug,
@@ -176,12 +206,22 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    fetchSalon(salonId)
-      .then((data) => {
-        if (!cancelled) {
-          applySalon(data)
-          setError('')
+    Promise.all([
+      fetchSalon(salonId).catch((err: Error) => {
+        throw err
+      }),
+      fetchMyProfessionalProfile().catch(() => null),
+    ])
+      .then(([salonData, profile]) => {
+        if (cancelled) return
+        applySalon(salonData)
+        if (profile) {
+          setMyProfile(profile)
+          setAttendanceMode(profile.attendanceMode || 'INHERIT')
+        } else {
+          setMyProfile(null)
         }
+        setError('')
       })
       .catch((err: Error) => {
         if (!cancelled) setError(err.message || 'Não foi possível carregar as configurações do link.')
@@ -193,6 +233,41 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
       cancelled = true
     }
   }, [salonId, applySalon])
+
+  async function saveAttendanceMode(next: ProfessionalAttendanceMode) {
+    if (attendanceSaving || next === attendanceMode) return
+    if (next === 'QUEUE' && !queueFeatureEnabled) {
+      setError('Fila dinâmica não está disponível no plano atual.')
+      return
+    }
+    setAttendanceSaving(true)
+    setError('')
+    setSuccess('')
+    try {
+      const result = await updateMyAttendanceMode(next)
+      setAttendanceMode(result.attendanceMode)
+      setMyProfile((current) =>
+        current
+          ? {
+              ...current,
+              attendanceMode: result.attendanceMode,
+              effectiveMode: result.effectiveMode,
+              salonQueueMode: result.salonQueueMode,
+            }
+          : current,
+      )
+      const conflicts =
+        (result.conflicts?.futureAppointments || 0) > 0 || (result.conflicts?.activeQueueEntries || 0) > 0
+          ? ' Há agendamentos ou fila ativa — revise a agenda se precisar.'
+          : ''
+      setSuccess((result.message || 'Preferência salva.') + conflicts)
+      window.setTimeout(() => setSuccess(''), 4000)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível salvar a modalidade.')
+    } finally {
+      setAttendanceSaving(false)
+    }
+  }
 
   useEffect(() => {
     const prev = document.body.style.overflow
@@ -305,6 +380,11 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
       if (slug && slug !== salon?.slug) payload.slug = slug
 
       const updated = await updateSalon(salonId, payload)
+      if (allowDeposit && updated.allowOnlineDeposit50 !== true) {
+        throw new Error(
+          'A API não gravou a entrada de 50%. O backend/migration de depósito ainda não está em produção — peça o deploy da API (styleflow-backend) e a migration salon_online_deposit_50.',
+        )
+      }
       applySalon(updated)
       setSuccess('Configurações do link salvas.')
       window.setTimeout(() => setSuccess(''), 3000)
@@ -396,13 +476,15 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
                     />
                     Seu link está <strong>{form.bookingLinkEnabled ? 'online' : 'desativado'}</strong>
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setView('config')}
-                    className="shrink-0 text-xs font-bold text-slate-900 underline"
-                  >
-                    Configurar link
-                  </button>
+                  {canEditSalonLink ? (
+                    <button
+                      type="button"
+                      onClick={() => setView('config')}
+                      className="shrink-0 text-xs font-bold text-slate-900 underline"
+                    >
+                      Configurar link
+                    </button>
+                  ) : null}
                 </div>
 
                 <div className="mt-4 grid grid-cols-4 gap-1">
@@ -457,15 +539,17 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <h4 className="text-sm font-bold">Compartilhando texto</h4>
                   <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setView('config')}
-                      className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-bold transition ${
-                        lightMode ? 'text-slate-500 hover:bg-slate-100' : 'text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      <Pencil className="size-3.5" /> Editar
-                    </button>
+                    {canEditSalonLink ? (
+                      <button
+                        type="button"
+                        onClick={() => setView('config')}
+                        className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-bold transition ${
+                          lightMode ? 'text-slate-500 hover:bg-slate-100' : 'text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        <Pencil className="size-3.5" /> Editar
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       aria-label="Copiar texto de compartilhamento"
@@ -482,6 +566,91 @@ export default function AdminMyLinkPanel({ salonId, salonSlug, lightMode = false
                   {shareMessage}
                 </p>
               </div>
+
+              {myProfile ? (
+                <div
+                  className={`mt-5 rounded-2xl border p-4 ${
+                    lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#142035]'
+                  }`}
+                >
+                  <h4 className={`text-sm font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+                    Como o cliente te agenda
+                  </h4>
+                  <p className={`mt-1 text-xs leading-relaxed ${mutedText}`}>
+                    Se você não escolher, segue o padrão do Meu Salão. A escolha vale só para o seu atendimento — não
+                    altera o padrão do estabelecimento.
+                  </p>
+                  <div className="mt-3 grid gap-2" role="radiogroup" aria-label="Como o cliente te agenda">
+                    {(
+                      [
+                        {
+                          id: 'INHERIT' as const,
+                          title: 'Usar padrão do salão',
+                          hint: myProfile.salonQueueMode
+                            ? 'Hoje o salão está em fila dinâmica'
+                            : 'Hoje o salão está em agenda com horário',
+                          Icon: Share2,
+                        },
+                        {
+                          id: 'SCHEDULE' as const,
+                          title: 'Agenda com horário',
+                          hint: 'Cliente marca horário com você',
+                          Icon: CalendarDays,
+                        },
+                        {
+                          id: 'QUEUE' as const,
+                          title: 'Fila dinâmica',
+                          hint: queueFeatureEnabled
+                            ? 'Cliente entra na sua fila sem hora marcada'
+                            : 'Indisponível no plano atual',
+                          Icon: Users,
+                          disabled: !queueFeatureEnabled,
+                        },
+                      ] as const
+                    ).map(({ id, title, hint, Icon, ...rest }) => {
+                      const disabled = 'disabled' in rest ? Boolean(rest.disabled) : false
+                      const selected = attendanceMode === id
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          disabled={disabled || attendanceSaving}
+                          onClick={() => void saveAttendanceMode(id)}
+                          className={`flex w-full items-start gap-3 rounded-xl border-2 p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${attendanceChoiceClass(lightMode, selected)}`}
+                        >
+                          <Icon
+                            className={`mt-0.5 size-4 shrink-0 ${selected ? 'text-indigo-500' : 'text-slate-400'}`}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className={`block text-sm font-semibold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+                              {title}
+                            </span>
+                            <span className={`mt-0.5 block text-[11px] leading-relaxed ${mutedText}`}>{hint}</span>
+                          </span>
+                          <span
+                            className={`mt-1 grid size-4 shrink-0 place-items-center rounded-full border-2 ${
+                              selected ? 'border-indigo-600 bg-indigo-600' : 'border-slate-300'
+                            }`}
+                          >
+                            {selected ? <span className="size-1.5 rounded-full bg-white" /> : null}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <p className={`mt-3 text-[11px] ${mutedText}`}>
+                    Efeito agora:{' '}
+                    <strong className={lightMode ? 'text-slate-700' : 'text-slate-200'}>
+                      {(myProfile.effectiveMode || (attendanceMode === 'QUEUE' ? 'QUEUE' : attendanceMode === 'SCHEDULE' ? 'SCHEDULE' : myProfile.salonQueueMode ? 'QUEUE' : 'SCHEDULE')) === 'QUEUE'
+                        ? 'fila dinâmica'
+                        : 'agenda com horário'}
+                    </strong>
+                    {attendanceSaving ? ' · salvando…' : ''}
+                  </p>
+                </div>
+              ) : null}
             </>
           ) : view === 'qr' ? (
             <div

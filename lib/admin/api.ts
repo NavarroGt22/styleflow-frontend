@@ -146,6 +146,26 @@ export async function updateMySchedule(payload: {
   return data.profile
 }
 
+/** Preferência do barbeiro logado — NÃO altera o padrão do salão. */
+export async function updateMyAttendanceMode(
+  attendanceMode: 'INHERIT' | 'SCHEDULE' | 'QUEUE',
+): Promise<{
+  attendanceMode: 'INHERIT' | 'SCHEDULE' | 'QUEUE'
+  effectiveMode: 'SCHEDULE' | 'QUEUE'
+  salonQueueMode: boolean
+  message?: string
+  conflicts?: {
+    futureAppointments: number
+    activeQueueEntries: number
+  }
+}> {
+  const response = await authFetch('/professionals/me/attendance-mode', {
+    method: 'PUT',
+    body: JSON.stringify({ attendanceMode }),
+  })
+  return parseJson(response)
+}
+
 export async function fetchAppointments(salonId: string): Promise<Appointment[]> {
   const response = await authFetch(`/appointments/salon/${salonId}`)
   return parseJson(response)
@@ -582,6 +602,39 @@ export async function disconnectEvolutionWhatsApp(
 ): Promise<EvolutionWhatsAppStatus> {
   const response = await authFetch(`/establishments/${salonId}/whatsapp/evolution/disconnect`, {
     method: 'POST',
+  })
+  return parseJson(response)
+}
+
+export async function fetchMyEvolutionWhatsAppStatus(): Promise<EvolutionWhatsAppStatus> {
+  const response = await authFetch('/professionals/me/whatsapp/evolution/status')
+  return parseJson(response)
+}
+
+export async function connectMyEvolutionWhatsApp(payload: {
+  phone: string
+  evolutionInstance?: string | null
+}): Promise<EvolutionWhatsAppStatus> {
+  const response = await authFetch('/professionals/me/whatsapp/evolution/connect', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return parseJson(response)
+}
+
+export async function disconnectMyEvolutionWhatsApp(): Promise<EvolutionWhatsAppStatus> {
+  const response = await authFetch('/professionals/me/whatsapp/evolution/disconnect', {
+    method: 'POST',
+  })
+  return parseJson(response)
+}
+
+export async function testMyWhatsApp(
+  phone: string
+): Promise<{ message: string; phone: string; gatewayStatus: number; instance?: string; source?: string }> {
+  const response = await authFetch('/professionals/me/whatsapp/test', {
+    method: 'POST',
+    body: JSON.stringify({ phone }),
   })
   return parseJson(response)
 }

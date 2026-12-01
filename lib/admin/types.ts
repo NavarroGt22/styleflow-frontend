@@ -54,11 +54,21 @@ export type Service = {
   isDefaultCutAddon?: boolean
 }
 
+export type ProfessionalAttendanceMode = 'INHERIT' | 'SCHEDULE' | 'QUEUE'
+export type EffectiveAttendanceMode = 'SCHEDULE' | 'QUEUE'
+
 export type MyProfessionalProfile = {
   id: string
   name: string
   workStart: string
   workEnd: string
+  /** Preferência do barbeiro: herda o salão, força agenda ou força fila. */
+  attendanceMode?: ProfessionalAttendanceMode
+  /** Resultado após aplicar a preferência ao padrão do salão. */
+  effectiveMode?: EffectiveAttendanceMode
+  /** Padrão atual do estabelecimento (Meu Salão). */
+  salonQueueMode?: boolean
+  /** @deprecated Preferir attendanceMode / effectiveMode. */
   queueMode?: boolean
   commissionRate?: number
   /** false = ainda usa o horário do salão como ponto de partida. */
@@ -131,6 +141,8 @@ export type Professional = {
   workEnd: string
   /** Minutos extras depois do atendimento. 0 = sem preparação. */
   prepMinutes?: number
+  /** Preferência INHERIT | SCHEDULE | QUEUE (quando a API enviar). */
+  attendanceMode?: ProfessionalAttendanceMode | string
   queueMode?: boolean
   isActive?: boolean
   /** false = Atendimento (não aparece no booking). */
@@ -335,6 +347,8 @@ export type SalonSettings = {
   whatsappWinbackDays?: number
   whatsappGatewayUrl?: string | null
   whatsappGatewayToken?: string | null
+  /** Instance Evolution padrão do salão (payload n8n quando o profissional herda). */
+  whatsappEvolutionInstance?: string | null
   ownerId?: string
   productCommissionEnabled?: boolean
   productCommissionRate?: number

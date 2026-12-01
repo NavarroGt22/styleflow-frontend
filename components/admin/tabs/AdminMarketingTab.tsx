@@ -406,6 +406,7 @@ export default function AdminMarketingTab({
   const [paymentConfirmedTemplate, setPaymentConfirmedTemplate] = useState(DEFAULT_PAYMENT_CONFIRMED_TEMPLATE)
   const [gatewayUrl, setGatewayUrl] = useState('')
   const [gatewayToken, setGatewayToken] = useState('')
+  const [evolutionInstance, setEvolutionInstance] = useState('')
 
   const [sendMode, setSendMode] = useState<SendMode>('one')
   const [selectedGroupId, setSelectedGroupId] = useState('')
@@ -493,6 +494,7 @@ export default function AdminMarketingTab({
       )
       setGatewayUrl(data.whatsappGatewayUrl || '')
       setGatewayToken(data.whatsappGatewayToken || '')
+      setEvolutionInstance(data.whatsappEvolutionInstance || '')
       setEvoPhone((current) => current || data.phone || '')
       setSelectedGroupId((current) => current || activeGroups[0]?.id || '')
       await loadEvolutionStatus(true)
@@ -567,6 +569,7 @@ export default function AdminMarketingTab({
     setError('')
     setSuccess('')
     try {
+      await updateSalon(salonId, { phone: digits })
       const result = await connectEvolutionWhatsApp(salonId, digits)
       setEvoStatus(result)
       setEvoQr(result.qrBase64 || null)
@@ -621,7 +624,9 @@ export default function AdminMarketingTab({
     setSuccess('')
     try {
       const minutes = Number(remindMinutes) || 10
+      const phoneDigits = onlyDigits(evoPhone)
       const updated = await updateSalon(salonId, {
+        phone: phoneDigits.length >= 10 ? phoneDigits : evoPhone.trim() || null,
         queueNotifyClient: remindEnabled,
         autoMsgBookingEnabled: autoBookingEnabled,
         autoMsgPixChargeEnabled: autoPixChargeEnabled,
@@ -642,8 +647,10 @@ export default function AdminMarketingTab({
         whatsappPaymentConfirmedTemplate: paymentConfirmedTemplate.trim() || null,
         whatsappGatewayUrl: gatewayUrl.trim() || null,
         whatsappGatewayToken: gatewayToken.trim() || null,
+        whatsappEvolutionInstance: evolutionInstance.trim() || null,
       })
       setSalon(updated)
+      setEvoPhone(updated.phone || evoPhone)
       setSuccess(crmPanel === 'webhook' ? 'Configurações do webhook salvas.' : 'Configurações de Marketing salvas.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao salvar.')
@@ -731,6 +738,7 @@ export default function AdminMarketingTab({
       await updateSalon(salonId, {
         whatsappGatewayUrl: gatewayUrl.trim() || null,
         whatsappGatewayToken: gatewayToken.trim() || null,
+        whatsappEvolutionInstance: evolutionInstance.trim() || null,
       })
 
       if (sendMode === 'one') {
@@ -864,10 +872,11 @@ export default function AdminMarketingTab({
             onChange={(e) => setEvoPhone(e.target.value)}
             placeholder="(71) 98888-0000"
             className={inputClass(lightMode)}
-            disabled={evoBusy || evoStatus?.configured === false}
+            disabled={evoBusy}
           />
           <p className="mt-1 text-[11px] text-slate-400">
-            É o número que vai receber/enviar as mensagens (não o do cliente).
+            É o número que vai receber/enviar as mensagens (não o do cliente). Salve abaixo ou use o
+            pareamento quando a Evolution estiver no ar.
           </p>
         </div>
 
@@ -1010,6 +1019,19 @@ export default function AdminMarketingTab({
               placeholder="apikey / Bearer"
               className={inputClass(lightMode)}
             />
+          </div>
+          <div className="sm:col-span-2">
+            <label className={labelClass(lightMode)}>Instance Evolution do salão</label>
+            <input
+              type="text"
+              value={evolutionInstance}
+              onChange={(e) => setEvolutionInstance(e.target.value)}
+              placeholder="ex.: mcj_guiito"
+              className={inputClass(lightMode)}
+            />
+            <p className={`mt-1 text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+              Remetente padrão no payload n8n quando o profissional herda o WhatsApp do salão. Sem instance, o envio falha de forma explícita.
+            </p>
           </div>
           <div className="sm:col-span-2">
             <div className="mb-1 flex items-center justify-between gap-3">
@@ -1392,6 +1414,7 @@ export default function AdminMarketingTab({
                   await updateSalon(salonId!, {
                     whatsappGatewayUrl: gatewayUrl.trim() || null,
                     whatsappGatewayToken: gatewayToken.trim() || null,
+                    whatsappEvolutionInstance: evolutionInstance.trim() || null,
                     whatsappTemplate: template,
                     whatsappBookingTemplate: bookingTemplate.trim() || null,
                     whatsappCancelSalonTemplate: cancelSalonTemplate.trim() || null,

@@ -46,7 +46,7 @@ const subTabs: { id: SubTab; label: string; shortLabel: string; icon: typeof Sto
   { id: 'general', label: 'Dados Gerais', shortLabel: 'Dados', icon: Store },
   { id: 'temas', label: 'Estilo / Temas', shortLabel: 'Temas', icon: Palette },
   { id: 'expediente', label: 'Funcionamento', shortLabel: 'Horário', icon: Clock3 },
-  { id: 'comissao', label: 'Comissões', shortLabel: 'Comissão', icon: DollarSign },
+  { id: 'comissao', label: 'Financeiro', shortLabel: 'Financeiro', icon: DollarSign },
   { id: 'fila', label: 'Fila & Agendamento', shortLabel: 'Fila', icon: Users },
 ]
 
@@ -315,7 +315,7 @@ export default function AdminSalonTab({
         closedDayMessage: form.closedDayMessage.trim() || DEFAULT_CLOSED_DAY_MESSAGE,
         bookingCalendarMode: form.bookingCalendarMode,
         instagramUrl: normalizeInstagram(form.instagramUrl) || null,
-        slug: form.slug, tenantName: form.tenantName,
+        slug: form.slug,
         queueMode: form.queueMode,
         queueAutoAdvance: form.queueAutoAdvance,
         queueAllowClientView: form.queueAllowClientView,
@@ -327,6 +327,7 @@ export default function AdminSalonTab({
         primaryColor: form.primaryColor,
         customBrandName: form.customBrandName.trim() || null,
         historyText: form.historyText.slice(0, 800),
+        tenantName: form.tenantName,
         lpSinceYear: form.lpSinceYear?.trim() || null,
         logoUrl: form.logoUrl || null,
         heroImageUrl: form.heroImageUrl || null,
@@ -340,6 +341,14 @@ export default function AdminSalonTab({
           return updateProfessional(professional.id, { prepMinutes: minutes })
         }),
       )
+      if (
+        form.allowOnlineDeposit50 === true &&
+        updated.allowOnlineDeposit50 !== true
+      ) {
+        throw new Error(
+          'A API não gravou a entrada de 50%. O backend/migration de depósito ainda não está em produção — peça o deploy da API (styleflow-backend) e a migration salon_online_deposit_50.',
+        )
+      }
       applySalonData(updated)
       setSuccess('Configurações salvas com sucesso.')
     } catch (err) {
@@ -539,7 +548,7 @@ export default function AdminSalonTab({
               <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
                 <div>
                   <label className={labelClass(lightMode)}>Nome da Conta / Marca</label>
-                  <input  value={form.tenantName} onChange={(e) => setForm({ ...form, tenantName: e.target.value })} className={inputClass(lightMode)} />
+                  <input value={form.tenantName} onChange={(e) => setForm({ ...form, tenantName: e.target.value })} className={inputClass(lightMode)} />
                 </div>
                 <div>
                   <label className={labelClass(lightMode)}>Nome Exibido (opcional)</label>
@@ -547,7 +556,7 @@ export default function AdminSalonTab({
                 </div>
                 <div>
                   <label className={labelClass(lightMode)}>Slug da página do cliente</label>
-                  <input  value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} className={inputClass(lightMode)} />
+                  <input value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} className={inputClass(lightMode)} />
                   <p className="mt-1 text-xs text-slate-500">Path no app: /app/{form.slug || '...'}</p>
                 </div>
                 <div>
@@ -729,7 +738,8 @@ export default function AdminSalonTab({
                   <Clock3 className="size-4 text-indigo-600" /> Modo de Funcionamento Principal do Estabelecimento
                 </h4>
                 <p className={`mt-1 text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                  Selecione como os agendamentos e a ordem de atendimento dos clientes serão gerenciados no seu salão.
+                  Padrão do estabelecimento para quem usa “herdar o salão”. Quem já escolheu Agenda ou Fila no Meu link
+                  não é sobrescrito por esta alteração.
                 </p>
               </div>
 

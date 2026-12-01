@@ -27,7 +27,6 @@ import {
 import { PRODUCT_NAME, PRODUCT_NAME_UPPER } from '@/lib/brand'
 import { useTenantFavicon } from '@/lib/client/useTenant'
 import { apiUrl } from '@/lib/config'
-import type { SupportContext } from '@/lib/support/contract'
 import {
   clearSession,
   getSessionToken,
@@ -70,7 +69,7 @@ const tabs: { id: AdminTab; label: string; icon: typeof Scissors; ownerOnly?: bo
   { id: 'equipe', label: 'Equipe', icon: Users, ownerOnly: true },
   { id: 'estoque', label: 'Estoque', icon: Package },
   { id: 'fila', label: 'Fila Dinâmica', icon: Timer },
-  { id: 'crm', label: 'CRM', icon: BriefcaseBusiness, ownerOnly: true },
+  { id: 'crm', label: 'CRM', icon: BriefcaseBusiness },
   { id: 'salao', label: 'Salão', icon: Store, ownerOnly: true },
 ]
 
@@ -99,11 +98,9 @@ export default function AdminDashboard({
   ownerName,
   salonId,
   primaryColor,
-  support,
-}: AdminDashboardProps & { support?: { context: SupportContext; ending: boolean; onEnd: () => void } }) {
+}: AdminDashboardProps) {
   const router = useRouter()
-  const isSupport = Boolean(support)
-  const sessionUser = support ? support.context.user : getSessionUser()
+  const sessionUser = getSessionUser()
   const salonFromSession = sessionUser ? resolveSalonForSlug(sessionUser, salonSlug) : null
 
   // Sem dado do salão, cai na marca do produto — nunca no nome de outra barbearia.
@@ -124,8 +121,14 @@ export default function AdminDashboard({
     Boolean(sessionUser?.tenant?.inventoryEnabled)
   const isOwner = sessionUser?.role === 'OWNER' || sessionUser?.role === 'SUPER_ADMIN'
   const isReceptionist = sessionUser?.role === 'RECEPTIONIST'
+  /** Barbeiro/funcionário com perfil profissional (ou dono) pode abrir Meu link. */
+  const canOpenMyLink =
+    isOwner ||
+    sessionUser?.role === 'PROFESSIONAL' ||
+    Boolean(sessionUser?.professionalProfile)
   const visibleTabs = tabs.filter((tab) => {
     if (tab.id === 'estoque' && !canUseInventory) return false
+    if (tab.id === 'crm' && !(isOwner || canOpenMyLink)) return false
     if (isReceptionist) return RECEPTIONIST_TAB_IDS.has(tab.id)
     if (tab.ownerOnly && !isOwner) return false
     return true
@@ -153,7 +156,6 @@ export default function AdminDashboard({
 
   // Atualiza plano da sessão (Super Admin pode ter mudado BASIC → PRO sem novo login)
   useEffect(() => {
-    if (isSupport) return
     let cancelled = false
     async function refreshPlan() {
       const token = getSessionToken()
@@ -188,7 +190,7 @@ export default function AdminDashboard({
     return () => {
       cancelled = true
     }
-  }, [isSupport])
+  }, [])
 
   const handleNavigateTab = (
     tab: AdminTab,
@@ -242,11 +244,11 @@ export default function AdminDashboard({
       }
     }
 
-    if (!isSupport) void resolveSalon()
+    resolveSalon()
     return () => {
       cancelled = true
     }
-  }, [salonSlug, primaryColor, resolvedSalonId, isSupport])
+  }, [salonSlug, primaryColor, resolvedSalonId])
 
   useEffect(() => {
     if (!mobileNavOpen) return
@@ -258,10 +260,6 @@ export default function AdminDashboard({
   }, [mobileNavOpen])
 
   const handleLogout = () => {
-    if (support) {
-      support.onEnd()
-      return
-    }
     clearSession()
     router.push('/login')
   }
@@ -307,7 +305,6 @@ export default function AdminDashboard({
               <button
                 type="button"
                 onClick={handleLogout}
-                disabled={support?.ending}
                 className="shrink-0 uppercase tracking-wide text-rose-400 transition-colors hover:text-rose-300"
               >
                 Sair
@@ -332,20 +329,18 @@ export default function AdminDashboard({
           </section>
 
           <div className="mb-6 flex flex-wrap items-center justify-center gap-2">
-            {!isSupport && (
-              <button
-                type="button"
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[10px] font-bold uppercase tracking-wide transition ${
-                  lightMode
-                    ? 'border-slate-300 text-slate-600 hover:bg-slate-50'
-                    : 'border-slate-600 text-slate-300 hover:bg-slate-800/80'
-                }`}
-              >
-                <Plus className="size-3.5" />
-                Adicionar unidade
-              </button>
-            )}
-            {isOwner ? (
+            <button
+              type="button"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[10px] font-bold uppercase tracking-wide transition ${
+                lightMode
+                  ? 'border-slate-300 text-slate-600 hover:bg-slate-50'
+                  : 'border-slate-600 text-slate-300 hover:bg-slate-800/80'
+              }`}
+            >
+              <Plus className="size-3.5" />
+              Adicionar unidade
+            </button>
+            {canOpenMyLink ? (
               <button
                 type="button"
                 onClick={() => setMyLinkOpen(true)}
@@ -392,17 +387,15 @@ export default function AdminDashboard({
             >
               {lightMode ? <Moon className="size-4" /> : <Sun className="size-4" />}
             </button>
-            {!isSupport && (
-              <button
-                type="button"
-                aria-label="Alterar senha"
-                className={`grid size-9 place-items-center rounded-full transition ${
-                  lightMode ? 'bg-slate-200 text-slate-700' : 'bg-[#1d2a3e] text-slate-300 hover:bg-[#142035]'
-                }`}
-              >
-                <Lock className="size-4" />
-              </button>
-            )}
+            <button
+              type="button"
+              aria-label="Alterar senha"
+              className={`grid size-9 place-items-center rounded-full transition ${
+                lightMode ? 'bg-slate-200 text-slate-700' : 'bg-[#1d2a3e] text-slate-300 hover:bg-[#142035]'
+              }`}
+            >
+              <Lock className="size-4" />
+            </button>
           </div>
 
           <div className="mb-4 text-center">
@@ -461,7 +454,7 @@ export default function AdminDashboard({
                   </button>
                 </div>
                 <nav aria-label="Navegação administrativa mobile" className="flex-1 space-y-1 overflow-y-auto p-3">
-                  {isOwner ? (
+                  {canOpenMyLink ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -602,6 +595,8 @@ export default function AdminDashboard({
           salonId={resolvedSalonId}
           salonSlug={salonSlug}
           lightMode={lightMode}
+          canEditSalonLink={isOwner}
+          queueFeatureEnabled
           onClose={() => setMyLinkOpen(false)}
         />
       ) : null}
