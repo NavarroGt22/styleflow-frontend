@@ -149,7 +149,7 @@ export default function AdminMyWhatsAppTab({
           throw new Error(
             apiMsg && apiMsg !== 'Not Found'
               ? apiMsg
-              : 'Rota/perfil WhatsApp não encontrado. Confirme que a API local está no ar (porta 3333) e faça login de novo.',
+              : 'Rota WhatsApp não encontrada na API (404). Em produção, a API do Railway precisa do deploy com /me/whatsapp antes de /:salonId — faça login de novo após o deploy.',
           )
         }
         throw new Error(apiMsg || `Falha ao carregar WhatsApp (${res.status}).`)
