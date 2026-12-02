@@ -118,9 +118,20 @@ export default function AdminMyWhatsAppTab({
     try {
       const status = await fetchMyEvolutionWhatsAppStatus()
       setEvoStatus(status)
+      // Pareou no celular: some PIN/QR da tela (antes ficava “preso” mesmo com Conectado).
+      if (status.connected) {
+        setEvoPairingCode(null)
+        setEvoQr(null)
+        setPairingCopied(false)
+      }
     } catch (err) {
       if (!silent) {
-        setError(err instanceof Error ? err.message : 'Falha ao consultar Evolution.')
+        const msg = err instanceof Error ? err.message : 'Falha ao consultar Evolution.'
+        setError(
+          msg === 'Failed to fetch'
+            ? 'Falha de rede ao consultar a Evolution. Confira se a API está no ar e tente Atualizar status.'
+            : msg,
+        )
       }
       setEvoStatus({
         configured: data?.evolutionConfigured === true,
@@ -149,7 +160,7 @@ export default function AdminMyWhatsAppTab({
           throw new Error(
             apiMsg && apiMsg !== 'Not Found'
               ? apiMsg
-              : 'Rota WhatsApp não encontrada na API (404). Em produção, a API do Railway precisa do deploy com /me/whatsapp antes de /:salonId — faça login de novo após o deploy.',
+              : 'Rota WhatsApp não encontrada na API (404). Em produção, atualize a Contabo (api.meucorteja.com) e faça login de novo.',
           )
         }
         throw new Error(apiMsg || `Falha ao carregar WhatsApp (${res.status}).`)
@@ -179,6 +190,11 @@ export default function AdminMyWhatsAppTab({
           const status = await fetchMyEvolutionWhatsAppStatus()
           if (requestId !== loadRequestId.current) return
           setEvoStatus(status)
+          if (status.connected) {
+            setEvoPairingCode(null)
+            setEvoQr(null)
+            setPairingCopied(false)
+          }
         } catch {
           /* badge fica em unknown */
         }
@@ -202,6 +218,15 @@ export default function AdminMyWhatsAppTab({
     }, 8000)
     return () => window.clearInterval(timer)
   }, [source, evoQr, evoPairingCode, evoStatus?.connected, evolutionInstance])
+
+  // Se já está Conectado, nunca manter PIN/QR na tela (mesmo com estado antigo).
+  useEffect(() => {
+    if (!evoStatus?.connected) return
+    if (!evoPairingCode && !evoQr) return
+    setEvoPairingCode(null)
+    setEvoQr(null)
+    setPairingCopied(false)
+  }, [evoStatus?.connected, evoPairingCode, evoQr])
 
   async function save() {
     setSaving(true)
@@ -245,14 +270,19 @@ export default function AdminMyWhatsAppTab({
         evolutionInstance: evolutionInstance.trim(),
       })
       setEvoStatus(result)
-      setEvoPairingCode(result.pairingCode || null)
-      setEvoQr(result.qrBase64 || null)
       if (result.connected) {
+        setEvoPairingCode(null)
+        setEvoQr(null)
+        setPairingCopied(false)
         setSuccess('WhatsApp conectado na Evolution.')
-      } else if (result.pairingCode) {
-        setSuccess(`PIN gerado: ${result.pairingCode}. Digite no WhatsApp do celular.`)
       } else {
-        setSuccess(result.label || 'Pareamento iniciado.')
+        setEvoPairingCode(result.pairingCode || null)
+        setEvoQr(result.qrBase64 || null)
+        if (result.pairingCode) {
+          setSuccess(`PIN gerado: ${result.pairingCode}. Digite no WhatsApp do celular.`)
+        } else {
+          setSuccess(result.label || 'Pareamento iniciado.')
+        }
       }
       await load()
     } catch (err) {
@@ -467,7 +497,7 @@ export default function AdminMyWhatsAppTab({
             </AdminButton>
           </div>
 
-          {evoPairingCode ? (
+          {evoPairingCode && !evoStatus?.connected ? (
             <div
               className={`rounded-xl border p-4 ${
                 lightMode ? 'border-emerald-200 bg-emerald-50' : 'border-emerald-900/40 bg-emerald-950/30'
@@ -483,23 +513,36 @@ export default function AdminMyWhatsAppTab({
               >
                 {evoPairingCode}
               </p>
-              <AdminButton
-                type="button"
-                variant="ghost"
-                className="mt-3"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(evoPairingCode.replace(/-/g, ''))
-                  setPairingCopied(true)
-                  window.setTimeout(() => setPairingCopied(false), 2000)
-                }}
-              >
-                {pairingCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
-                {pairingCopied ? 'Código copiado!' : 'Copiar código'}
-              </AdminButton>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <AdminButton
+                  type="button"
+                  variant="ghost"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(evoPairingCode.replace(/-/g, ''))
+                    setPairingCopied(true)
+                    window.setTimeout(() => setPairingCopied(false), 2000)
+                  }}
+                >
+                  {pairingCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                  {pairingCopied ? 'Código copiado!' : 'Copiar código'}
+                </AdminButton>
+                <AdminButton
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setEvoPairingCode(null)
+                    setEvoQr(null)
+                    setPairingCopied(false)
+                    void loadEvolutionStatus(true)
+                  }}
+                >
+                  Já pareei — ocultar
+                </AdminButton>
+              </div>
             </div>
           ) : null}
 
-          {evoQr ? (
+          {evoQr && !evoStatus?.connected ? (
             <div className="flex justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -597,9 +640,15 @@ export default function AdminMyWhatsAppTab({
                 setSuccess(
                   `Teste enviado${result.instance ? ` via ${result.instance}` : ''}. Verifique o WhatsApp.`,
                 )
-                await load()
+                // Não recarrega a aba inteira após o teste — o load() + Evolution status
+                // podia hanguear e sobrescrever o sucesso com "Failed to fetch".
               } catch (err) {
-                setError(err instanceof Error ? err.message : 'Falha no teste.')
+                const msg = err instanceof Error ? err.message : 'Falha no teste.'
+                setError(
+                  msg === 'Failed to fetch'
+                    ? 'Falha de rede ao falar com a API (api.meucorteja.com). Confira internet, desative bloqueador e limpe o Service Worker do site (Application → Unregister), depois tente de novo.'
+                    : msg,
+                )
               } finally {
                 setTesting(false)
               }

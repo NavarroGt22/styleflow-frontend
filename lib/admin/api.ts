@@ -24,9 +24,17 @@ function errorWithStatus(message: string, status: number): Error {
 }
 
 async function parseJson<T>(response: Response): Promise<T> {
-  const data = await response.json()
+  const raw = await response.text()
+  let data: unknown = null
+  if (raw) {
+    try {
+      data = JSON.parse(raw)
+    } catch {
+      data = null
+    }
+  }
   if (!response.ok) {
-    const payload = data as { error?: string; details?: unknown }
+    const payload = (data || {}) as { error?: string; details?: unknown; status?: number }
     if (payload.details && Array.isArray(payload.details)) {
       const first = payload.details[0] as { message?: string; path?: (string | number)[] }
       const field = first?.path?.join('.') || 'campo'
@@ -35,9 +43,16 @@ async function parseJson<T>(response: Response): Promise<T> {
         response.status,
       )
     }
-    throw errorWithStatus(payload.error || 'Erro na requisição.', response.status)
+    if (response.status === 502) {
+      throw errorWithStatus(
+        payload.error ||
+          'Gateway WhatsApp (n8n/Evolution) retornou erro 502. Confira a instance e as execuções do workflow no n8n.',
+        502,
+      )
+    }
+    throw errorWithStatus(payload.error || raw || 'Erro na requisição.', response.status)
   }
-  return data as T
+  return (data ?? {}) as T
 }
 
 export function mapService(item: Record<string, unknown>): Service {
