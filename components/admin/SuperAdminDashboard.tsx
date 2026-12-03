@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { authFetch } from '@/lib/api'
 import { clearSession, getSessionUser } from '@/lib/auth'
+import { apiUrl } from '@/lib/config'
 import { PRODUCT_NAME } from '@/lib/brand'
 import {
   BASE_DOMAIN,
@@ -203,19 +204,43 @@ export default function SuperAdminDashboard() {
     setLoading(true)
     setError('')
     try {
-      const res = await authFetch('/admin/dashboard')
-      const json = await res.json()
+      // Evita authFetch: o 401 dele redireciona pro login e parece “carregou e voltou”.
+      const token =
+        typeof window !== 'undefined' ? window.sessionStorage.getItem('token') : null
+      const res = await fetch(apiUrl('/admin/dashboard'), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+      const json = await res.json().catch(() => ({}))
+      if (res.status === 401) {
+        setError('Sessão inválida na API. Faça login de novo em admin.meucorteja.com.')
+        return
+      }
+      if (res.status === 403) {
+        setError(
+          'Sem permissão de SUPER_ADMIN na API. No banco, role precisa ser SUPER_ADMIN e tenantId null.',
+        )
+        return
+      }
       if (!res.ok) throw new Error(json.error || 'Falha ao carregar dashboard')
       setData(json)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao carregar dados')
+      const msg = err instanceof Error ? err.message : 'Erro ao carregar dados'
+      setError(
+        msg === 'Failed to fetch'
+          ? 'Falha de rede ao carregar o Super Admin (api.meucorteja.com).'
+          : msg,
+      )
     } finally {
       setLoading(false)
     }
   }
 
   async function loadCopySources() {
-    const res = await authFetch('/admin/tenants/copy-sources')
+    const token =
+      typeof window !== 'undefined' ? window.sessionStorage.getItem('token') : null
+    const res = await fetch(apiUrl('/admin/tenants/copy-sources'), {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
     if (res.ok) setCopySources(await res.json())
   }
 
