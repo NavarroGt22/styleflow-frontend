@@ -272,12 +272,22 @@ export default function AdminLoginForm() {
       const next = searchParams.get('next')
 
       if (user.role === 'SUPER_ADMIN') {
-        // O backend já recusa SUPER_ADMIN fora da plataforma; aqui é só a rota de destino.
-        if (next?.startsWith('/platform/')) {
-          router.replace(next)
-          return
+        // Tenta cookie Master (BFF /api/platform/session). Se a API Contabo ainda
+        // não tiver /platform-management/session, o PlatformShell cai no JWT.
+        try {
+          await fetch('/api/platform/session', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-platform-csrf': '1' },
+            credentials: 'same-origin',
+            cache: 'no-store',
+            body: JSON.stringify({ email, password }),
+          })
+        } catch {
+          /* PlatformShell faz fallback para SUPER_ADMIN no sessionStorage */
         }
-        router.replace('/platform/super')
+        const destination = next?.startsWith('/platform/') ? next : '/platform/super'
+        // Hard nav: garante que o layout Master valide a sessão do zero.
+        window.location.assign(destination)
         return
       }
 
