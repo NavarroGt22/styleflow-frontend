@@ -333,8 +333,15 @@ function EvolutionStatusBadge({
   }
   if (status.connected) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-400">
-        <Wifi className="size-3.5" /> Conectado
+      <span className="inline-flex flex-col items-end gap-0.5">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-400">
+          <Wifi className="size-3.5" /> Instance conectada
+        </span>
+        {status.connectedPhone ? (
+          <span className={`text-[10px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+            Sessão: {status.connectedPhone}
+          </span>
+        ) : null}
       </span>
     )
   }
@@ -351,7 +358,7 @@ function EvolutionStatusBadge({
         lightMode ? 'border-slate-200 text-slate-600' : 'border-slate-600 text-slate-300'
       }`}
     >
-      <WifiOff className="size-3.5" /> Desconectado
+      <WifiOff className="size-3.5" /> Instance desconectada
     </span>
   )
 }
@@ -849,8 +856,8 @@ export default function AdminMarketingTab({
               1. Conectar WhatsApp (Evolution)
             </h4>
             <p className={`mt-1 max-w-xl text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-              Para barbeiro <strong>só com celular</strong>: use o <strong>código de pareamento</strong> (não dá
-              para escanear o QR na mesma tela). O QR da fila do cliente continua na aba Fila.
+              O badge é da <strong>instance Evolution</strong>, não do número digitado. Para celular: use o{' '}
+              <strong>código de pareamento</strong>. O QR da fila do cliente continua na aba Fila.
             </p>
           </div>
           <EvolutionStatusBadge status={evoStatus} lightMode={lightMode} />
@@ -877,7 +884,7 @@ export default function AdminMarketingTab({
         ) : null}
 
         <div className="mb-3 max-w-sm">
-          <label className={labelClass(lightMode)}>Celular do WhatsApp do salão</label>
+          <label className={labelClass(lightMode)}>Número cadastrado (para gerar PIN)</label>
           <input
             type="tel"
             value={evoPhone}
@@ -887,8 +894,8 @@ export default function AdminMarketingTab({
             disabled={evoBusy}
           />
           <p className="mt-1 text-[11px] text-slate-400">
-            É o número que vai receber/enviar as mensagens (não o do cliente). Salve abaixo ou use o
-            pareamento quando a Evolution estiver no ar.
+            Campo do formulário para pareamento — não prova sozinho que a sessão está ativa. O badge acima
+            reflete a instance.
           </p>
         </div>
 

@@ -587,6 +587,8 @@ export async function broadcastSalonWhatsApp(
 export type EvolutionWhatsAppStatus = {
   configured: boolean
   connected: boolean
+  /** Número da sessão ativa na Evolution (não é o campo cadastrado no formulário). */
+  connectedPhone?: string | null
   state: 'open' | 'close' | 'connecting' | 'unknown'
   instanceName: string | null
   label: string

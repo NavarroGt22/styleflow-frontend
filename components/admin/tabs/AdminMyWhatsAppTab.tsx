@@ -29,6 +29,12 @@ type WhatsAppMine = {
   connected: boolean
 }
 
+function digitsPhone(value: string | null | undefined) {
+  const digits = (value || '').replace(/\D/g, '')
+  if (digits.length < 10) return ''
+  return digits.startsWith('55') ? digits : `55${digits}`
+}
+
 function EvolutionStatusBadge({
   status,
   lightMode,
@@ -62,8 +68,15 @@ function EvolutionStatusBadge({
   }
   if (status.connected) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-400">
-        <Wifi className="size-3.5" /> Conectado
+      <span className="inline-flex flex-col items-end gap-0.5">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-400">
+          <Wifi className="size-3.5" /> Instance conectada
+        </span>
+        {status.instanceName ? (
+          <span className={`text-[10px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+            {status.instanceName}
+          </span>
+        ) : null}
       </span>
     )
   }
@@ -82,7 +95,7 @@ function EvolutionStatusBadge({
           : 'border-slate-600 bg-slate-800/60 text-slate-300'
       }`}
     >
-      <WifiOff className="size-3.5" /> Desconectado
+      <WifiOff className="size-3.5" /> Instance desconectada
     </span>
   )
 }
@@ -416,14 +429,28 @@ export default function AdminMyWhatsAppTab({
               <p
                 className={`text-sm font-bold uppercase tracking-wide ${lightMode ? 'text-slate-700' : 'text-slate-300'}`}
               >
-                Conectar meu WhatsApp (Evolution)
+                Sessão Evolution (instance)
               </p>
               <p className={`mt-1 text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                Segundo número do salão: cadastre a instance e gere o PIN no celular.
+                O badge verde/vermelho é só da instance — não do número digitado abaixo.
               </p>
             </div>
             <EvolutionStatusBadge status={evoStatus} lightMode={lightMode} />
           </div>
+
+          {evoStatus?.connected ? (
+            <p
+              className={`rounded-xl border px-3 py-2 text-xs ${
+                lightMode
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : 'border-emerald-900/40 bg-emerald-950/20 text-emerald-100'
+              }`}
+            >
+              {evoStatus.connectedPhone
+                ? `Sessão ativa no WhatsApp ${evoStatus.connectedPhone}.`
+                : 'Sessão ativa na Evolution (número da sessão não informado pela API).'}
+            </p>
+          ) : null}
 
           {!evoStatus?.configured ? (
             <p
@@ -438,16 +465,37 @@ export default function AdminMyWhatsAppTab({
             </p>
           ) : null}
 
-          <label className="block text-xs font-bold uppercase text-slate-400">
-            Celular WhatsApp (trabalho)
-            <input
-              className={`mt-1 ${inputClass}`}
-              value={whatsappNumber}
-              onChange={(e) => setWhatsappNumber(e.target.value)}
-              placeholder="71999999999"
-              disabled={evoBusy}
-            />
-          </label>
+          <div className="space-y-1">
+            <label className="block text-xs font-bold uppercase text-slate-400">
+              Número cadastrado (para gerar PIN)
+              <input
+                className={`mt-1 ${inputClass}`}
+                value={whatsappNumber}
+                onChange={(e) => setWhatsappNumber(e.target.value)}
+                placeholder="71999999999"
+                disabled={evoBusy}
+              />
+            </label>
+            <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+              Campo do formulário. Não prova sozinho que o WhatsApp está pareado.
+            </p>
+            {evoStatus?.connected &&
+            evoStatus.connectedPhone &&
+            digitsPhone(whatsappNumber) &&
+            digitsPhone(whatsappNumber) !== digitsPhone(evoStatus.connectedPhone) ? (
+              <p
+                className={`rounded-lg border px-2.5 py-2 text-xs ${
+                  lightMode
+                    ? 'border-amber-200 bg-amber-50 text-amber-900'
+                    : 'border-amber-900/40 bg-amber-950/30 text-amber-100'
+                }`}
+              >
+                O número cadastrado ({digitsPhone(whatsappNumber)}) é diferente da sessão ativa (
+                {digitsPhone(evoStatus.connectedPhone)}). Atualize o campo ou reconecte com o número
+                certo.
+              </p>
+            ) : null}
+          </div>
           <label className="block text-xs font-bold uppercase text-slate-400">
             Instance Evolution
             <input
