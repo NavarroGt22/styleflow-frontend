@@ -116,6 +116,12 @@ export default function AdminMyWhatsAppTab({
   const [whatsappNumber, setWhatsappNumber] = useState('')
   const [evolutionInstance, setEvolutionInstance] = useState('')
   const [bookingTemplate, setBookingTemplate] = useState('')
+  const [queuePositionTemplate, setQueuePositionTemplate] = useState('')
+  const [queueNextTemplate, setQueueNextTemplate] = useState('')
+  const [queueCalledTemplate, setQueueCalledTemplate] = useState('')
+  const [queuePositionFlag, setQueuePositionFlag] = useState<'inherit' | 'on' | 'off'>('inherit')
+  const [queueNextFlag, setQueueNextFlag] = useState<'inherit' | 'on' | 'off'>('inherit')
+  const [queueCalledFlag, setQueueCalledFlag] = useState<'inherit' | 'on' | 'off'>('inherit')
   const [testPhone, setTestPhone] = useState('')
   const [evoStatus, setEvoStatus] = useState<EvolutionWhatsAppStatus | null>(null)
   const [evoQr, setEvoQr] = useState<string | null>(null)
@@ -124,6 +130,29 @@ export default function AdminMyWhatsAppTab({
 
   function onlyDigits(value: string) {
     return value.replace(/\D/g, '')
+  }
+
+  function flagFromApi(value: boolean | null | undefined): 'inherit' | 'on' | 'off' {
+    if (value === true) return 'on'
+    if (value === false) return 'off'
+    return 'inherit'
+  }
+
+  function flagToApi(value: 'inherit' | 'on' | 'off'): boolean | null {
+    if (value === 'on') return true
+    if (value === 'off') return false
+    return null
+  }
+
+  function queueOverridePayload() {
+    return {
+      whatsappQueuePositionTemplate: queuePositionTemplate.trim() || null,
+      whatsappQueueNextTemplate: queueNextTemplate.trim() || null,
+      whatsappQueueCalledTemplate: queueCalledTemplate.trim() || null,
+      autoMsgQueuePositionEnabled: flagToApi(queuePositionFlag),
+      autoMsgQueueNextEnabled: flagToApi(queueNextFlag),
+      autoMsgQueueCalledEnabled: flagToApi(queueCalledFlag),
+    }
   }
 
   async function loadEvolutionStatus(silent = false) {
@@ -183,6 +212,12 @@ export default function AdminMyWhatsAppTab({
       setWhatsappNumber(json.whatsappNumber || '')
       setEvolutionInstance(json.evolutionInstance || '')
       setBookingTemplate(json.templates?.whatsappBookingTemplate || '')
+      setQueuePositionTemplate(json.templates?.whatsappQueuePositionTemplate || '')
+      setQueueNextTemplate(json.templates?.whatsappQueueNextTemplate || '')
+      setQueueCalledTemplate(json.templates?.whatsappQueueCalledTemplate || '')
+      setQueuePositionFlag(flagFromApi(json.flags?.autoMsgQueuePositionEnabled))
+      setQueueNextFlag(flagFromApi(json.flags?.autoMsgQueueNextEnabled))
+      setQueueCalledFlag(flagFromApi(json.flags?.autoMsgQueueCalledEnabled))
       setEvoStatus({
         configured: json.evolutionConfigured !== false,
         connected: false,
@@ -253,6 +288,7 @@ export default function AdminMyWhatsAppTab({
           whatsappNumber: whatsappNumber.trim() || null,
           evolutionInstance: evolutionInstance.trim() || null,
           whatsappBookingTemplate: bookingTemplate.trim() || null,
+          ...queueOverridePayload(),
         }),
       })
       const json = await res.json().catch(() => ({}))
@@ -639,6 +675,86 @@ export default function AdminMyWhatsAppTab({
       ) : null}
 
       <div
+        className={`space-y-3 rounded-2xl border p-4 ${lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'}`}
+      >
+        <div>
+          <p className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-400">
+            Avisos automáticos da fila
+          </p>
+          <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+            Override opcional do CRM do salão. Vazio / “Herdar” usa a config do estabelecimento. Se o
+            avanço tornar o cliente o próximo, vale só a mensagem de próximo.
+          </p>
+          {source === 'PROPRIO' && !evoStatus?.connected ? (
+            <p
+              className={`mt-2 rounded-xl border px-3 py-2 text-xs ${
+                lightMode
+                  ? 'border-amber-200 bg-amber-50 text-amber-900'
+                  : 'border-amber-900/40 bg-amber-950/20 text-amber-100'
+              }`}
+            >
+              Instance própria sem conexão: automação da fila não está operacional neste remetente.
+            </p>
+          ) : null}
+        </div>
+        {(
+          [
+            [
+              'Próximo na fila',
+              queueNextFlag,
+              setQueueNextFlag,
+              queueNextTemplate,
+              setQueueNextTemplate,
+              'Olá, {cliente}! Você avançou e agora é o próximo…',
+            ],
+            [
+              'Posição na fila',
+              queuePositionFlag,
+              setQueuePositionFlag,
+              queuePositionTemplate,
+              setQueuePositionTemplate,
+              'Olá, {cliente}! Sua posição foi atualizada: agora você é o {posicao}º…',
+            ],
+            [
+              'Cliente chamado',
+              queueCalledFlag,
+              setQueueCalledFlag,
+              queueCalledTemplate,
+              setQueueCalledTemplate,
+              'Olá, {cliente}! Chegou a sua vez… Apresente-se para o atendimento.',
+            ],
+          ] as const
+        ).map(([label, flag, setFlag, template, setTemplate, placeholder]) => (
+          <div key={label} className="space-y-1.5 border-t border-slate-600/40 pt-3 first:border-t-0 first:pt-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className={`text-sm font-semibold ${lightMode ? 'text-slate-800' : 'text-slate-100'}`}>
+                {label}
+              </span>
+              <select
+                value={flag}
+                onChange={(e) => setFlag(e.target.value as 'inherit' | 'on' | 'off')}
+                className={inputClass}
+                aria-label={`Override ${label}`}
+              >
+                <option value="inherit">Herdar salão</option>
+                <option value="on">Ligada</option>
+                <option value="off">Desligada</option>
+              </select>
+            </div>
+            <textarea
+              className={`min-h-[72px] ${inputClass}`}
+              value={template}
+              onChange={(e) => setTemplate(e.target.value)}
+              placeholder={placeholder}
+            />
+          </div>
+        ))}
+        <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+          Variáveis: {'{cliente}'} {'{barbeiro}'} {'{estabelecimento}'} {'{posicao}'} {'{linkFila}'}
+        </p>
+      </div>
+
+      <div
         className={`rounded-2xl border p-4 ${lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'}`}
       >
         <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-400">
@@ -680,6 +796,7 @@ export default function AdminMyWhatsAppTab({
                     whatsappNumber: whatsappNumber.trim() || null,
                     evolutionInstance: evolutionInstance.trim() || null,
                     whatsappBookingTemplate: bookingTemplate.trim() || null,
+                    ...queueOverridePayload(),
                   }),
                 })
                 const saveJson = await saveRes.json().catch(() => ({}))

@@ -62,7 +62,7 @@ export function QueuePanel({
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 dark:border-white/10 dark:bg-black/40 dark:text-slate-200">
             <Clock size={14} style={{ color: brandColor }} />
-            <span>Espera estimada: ~{totalWaitMinutes} min</span>
+            <span>Estimativa de espera: ~{totalWaitMinutes} min</span>
           </div>
 
           {userEntry ? (
@@ -78,10 +78,19 @@ export function QueuePanel({
                     ? { backgroundColor: `${brandColor}33`, color: brandColor, borderColor: `${brandColor}50` }
                     : undefined
                 }
+                title={
+                  userEntry.status === 'IN_PROGRESS'
+                    ? 'Sua vez — apresente-se / em atendimento'
+                    : userWaitingIndex === 0
+                      ? 'Você é o próximo — aguarde a chamada'
+                      : `Você é o Nº ${userWaitingIndex + 1} na espera`
+                }
               >
                 {userEntry.status === 'IN_PROGRESS'
-                  ? 'Sua Vez!'
-                  : `${userWaitingIndex + 1}º da Fila`}
+                  ? 'Sua vez — apresente-se'
+                  : userWaitingIndex === 0
+                    ? 'Próximo — aguarde'
+                    : `Nº ${userWaitingIndex + 1} na espera`}
               </span>
               <button
                 type="button"

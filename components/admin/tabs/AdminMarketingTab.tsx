@@ -82,6 +82,15 @@ const DEFAULT_PAYMENT_CONFIRMED_TEMPLATE =
 const DEFAULT_WINBACK_TEMPLATE =
   'Opa {cliente}, faz {dias} dias que você não vem na {estabelecimento}. Venha marcar um horário: {link}'
 
+const DEFAULT_QUEUE_POSITION_TEMPLATE =
+  'Olá, {cliente}! Sua posição foi atualizada: agora você é o {posicao}º na fila de espera de {barbeiro}. Acompanhe: {linkFila}'
+
+const DEFAULT_QUEUE_NEXT_TEMPLATE =
+  'Olá, {cliente}! Você avançou e agora é o próximo na fila de {barbeiro}, no {estabelecimento}. Aguarde sua chamada para a cadeira. Acompanhe: {linkFila}'
+
+const DEFAULT_QUEUE_CALLED_TEMPLATE =
+  'Olá, {cliente}! Chegou a sua vez com {barbeiro}, no {estabelecimento}. Apresente-se para o atendimento.'
+
 const PIX_PREVIEW_KEY = 'exemplo@email.com'
 const PIX_PREVIEW_COPY = '00020126...EXEMPLO'
 const PIX_PREVIEW_AMOUNT = '25,00'
@@ -93,6 +102,17 @@ const SYSTEM_TEMPLATE_OPTIONS = [
   { id: 'system-cancel-client', label: 'Cancelamento pelo cliente (automático)' },
   { id: 'system-reschedule', label: 'Remarcação de horário (automático)' },
   { id: 'system-winback', label: 'Recuperação de cliente (automático)' },
+  { id: 'system-queue-next', label: 'Fila: você é o próximo (automático)' },
+  { id: 'system-queue-position', label: 'Fila: posição atualizada (automático)' },
+  { id: 'system-queue-called', label: 'Fila: cliente chamado (automático)' },
+] as const
+
+const QUEUE_TOKENS = [
+  ['{cliente}', 'Nome'],
+  ['{barbeiro}', 'Barbeiro'],
+  ['{estabelecimento}', 'Salão'],
+  ['{posicao}', 'Posição'],
+  ['{linkFila}', 'Link da fila'],
 ] as const
 
 function parseWinbackDays(value: string) {
@@ -106,6 +126,7 @@ function isSystemTemplate(id: string) {
 }
 
 function formatBookingPreview(template: string, estabelecimento: string, link = '', dias = '4') {
+  const filaLink = link || 'https://app.suabarbearia.com/fila'
   return template
     .replace(/{cliente}|{nome_cliente}/g, 'João')
     .replace(/{barbeiro}|{profissional}/g, 'Joel')
@@ -119,7 +140,9 @@ function formatBookingPreview(template: string, estabelecimento: string, link = 
     .replace(/{chave_pix}/g, PIX_PREVIEW_KEY)
     .replace(/{copia_e_cola}/g, PIX_PREVIEW_COPY)
     .replace(/{estabelecimento}/g, estabelecimento)
-    .replace(/{link}|{link_agendamento}/g, link)
+    .replace(/{posicao}/g, '2')
+    .replace(/{linkFila}/g, filaLink)
+    .replace(/{link}|{link_agendamento}/g, link || filaLink)
 }
 
 const APPOINTMENT_TOKENS = [
@@ -400,6 +423,9 @@ export default function AdminMarketingTab({
   const [autoCancelSalonEnabled, setAutoCancelSalonEnabled] = useState(true)
   const [autoCancelClientEnabled, setAutoCancelClientEnabled] = useState(true)
   const [autoRescheduleEnabled, setAutoRescheduleEnabled] = useState(true)
+  const [autoQueuePositionEnabled, setAutoQueuePositionEnabled] = useState(false)
+  const [autoQueueNextEnabled, setAutoQueueNextEnabled] = useState(false)
+  const [autoQueueCalledEnabled, setAutoQueueCalledEnabled] = useState(false)
   const { confirm, confirmDialog } = useConfirm(lightMode)
   const [template, setTemplate] = useState(DEFAULT_TEMPLATE)
   const [bookingTemplate, setBookingTemplate] = useState(DEFAULT_BOOKING_TEMPLATE)
@@ -411,6 +437,9 @@ export default function AdminMarketingTab({
   const [winbackDays, setWinbackDays] = useState('30')
   const [pixChargeTemplate, setPixChargeTemplate] = useState(DEFAULT_PIX_CHARGE_TEMPLATE)
   const [paymentConfirmedTemplate, setPaymentConfirmedTemplate] = useState(DEFAULT_PAYMENT_CONFIRMED_TEMPLATE)
+  const [queuePositionTemplate, setQueuePositionTemplate] = useState(DEFAULT_QUEUE_POSITION_TEMPLATE)
+  const [queueNextTemplate, setQueueNextTemplate] = useState(DEFAULT_QUEUE_NEXT_TEMPLATE)
+  const [queueCalledTemplate, setQueueCalledTemplate] = useState(DEFAULT_QUEUE_CALLED_TEMPLATE)
   const [gatewayUrl, setGatewayUrl] = useState('')
   const [gatewayToken, setGatewayToken] = useState('')
   const [evolutionInstance, setEvolutionInstance] = useState('')
@@ -483,6 +512,9 @@ export default function AdminMarketingTab({
       setAutoCancelSalonEnabled(data.autoMsgCancelSalonEnabled !== false)
       setAutoCancelClientEnabled(data.autoMsgCancelClientEnabled !== false)
       setAutoRescheduleEnabled(data.autoMsgRescheduleEnabled !== false)
+      setAutoQueuePositionEnabled(data.autoMsgQueuePositionEnabled === true)
+      setAutoQueueNextEnabled(data.autoMsgQueueNextEnabled === true)
+      setAutoQueueCalledEnabled(data.autoMsgQueueCalledEnabled === true)
       const loadedTemplate = data.whatsappTemplate || DEFAULT_TEMPLATE
       // Templates antigos de fila → troca pelo texto padrão da agenda
       setTemplate(
@@ -499,6 +531,9 @@ export default function AdminMarketingTab({
       setPaymentConfirmedTemplate(
         data.whatsappPaymentConfirmedTemplate?.trim() || DEFAULT_PAYMENT_CONFIRMED_TEMPLATE,
       )
+      setQueuePositionTemplate(data.whatsappQueuePositionTemplate?.trim() || DEFAULT_QUEUE_POSITION_TEMPLATE)
+      setQueueNextTemplate(data.whatsappQueueNextTemplate?.trim() || DEFAULT_QUEUE_NEXT_TEMPLATE)
+      setQueueCalledTemplate(data.whatsappQueueCalledTemplate?.trim() || DEFAULT_QUEUE_CALLED_TEMPLATE)
       setGatewayUrl(data.whatsappGatewayUrl || '')
       setGatewayToken(data.whatsappGatewayToken || '')
       setEvolutionInstance(data.whatsappEvolutionInstance || '')
@@ -531,6 +566,9 @@ export default function AdminMarketingTab({
       'system-cancel-client': cancelClientTemplate,
       'system-reschedule': rescheduleTemplate,
       'system-winback': winbackTemplate,
+      'system-queue-next': queueNextTemplate,
+      'system-queue-position': queuePositionTemplate,
+      'system-queue-called': queueCalledTemplate,
     }
     const systemBody = systemBodies[selectedTemplateId]
     if (systemBody !== undefined) {
@@ -550,6 +588,9 @@ export default function AdminMarketingTab({
     cancelClientTemplate,
     rescheduleTemplate,
     winbackTemplate,
+    queueNextTemplate,
+    queuePositionTemplate,
+    queueCalledTemplate,
   ])
 
   useEffect(() => {
@@ -647,6 +688,9 @@ export default function AdminMarketingTab({
         autoMsgCancelSalonEnabled: autoCancelSalonEnabled,
         autoMsgCancelClientEnabled: autoCancelClientEnabled,
         autoMsgRescheduleEnabled: autoRescheduleEnabled,
+        autoMsgQueuePositionEnabled: autoQueuePositionEnabled,
+        autoMsgQueueNextEnabled: autoQueueNextEnabled,
+        autoMsgQueueCalledEnabled: autoQueueCalledEnabled,
         appointmentRemindMinutes: minutes,
         whatsappTemplate: template,
         whatsappBookingTemplate: bookingTemplate.trim() || null,
@@ -658,6 +702,9 @@ export default function AdminMarketingTab({
         whatsappWinbackDays: parseWinbackDays(winbackDays),
         whatsappPixChargeTemplate: pixChargeTemplate.trim() || null,
         whatsappPaymentConfirmedTemplate: paymentConfirmedTemplate.trim() || null,
+        whatsappQueuePositionTemplate: queuePositionTemplate.trim() || null,
+        whatsappQueueNextTemplate: queueNextTemplate.trim() || null,
+        whatsappQueueCalledTemplate: queueCalledTemplate.trim() || null,
         whatsappGatewayUrl: gatewayUrl.trim() || null,
         whatsappGatewayToken: gatewayToken.trim() || null,
         whatsappEvolutionInstance: evolutionInstance.trim() || null,
@@ -1301,8 +1348,90 @@ export default function AdminMarketingTab({
             lightMode ? 'border-slate-200 bg-slate-50' : 'border-slate-600 bg-[#142035]/60'
           }`}
         >
+          <h4 className={`mb-2 text-sm font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+            3. Automação da fila dinâmica
+          </h4>
+          <p className={`mb-3 text-[11px] leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+            Disparadas pelo webhook do CRM quando a fila muda (chamar, pular, sair, reordenar). Se o avanço
+            tornar o cliente o <strong>próximo</strong>, vale só a mensagem de próximo — não envia também a de
+            posição.
+          </p>
+          {!evoStatus?.connected ? (
+            <p
+              className={`mb-4 rounded-xl border px-3 py-2 text-xs ${
+                lightMode
+                  ? 'border-amber-200 bg-amber-50 text-amber-900'
+                  : 'border-amber-900/40 bg-amber-950/20 text-amber-100'
+              }`}
+            >
+              WhatsApp sem conexão ativa: os interruptores ficam visíveis, mas a automação da fila
+              <strong> não está operacional</strong> até a instance Evolution estar conectada.
+            </p>
+          ) : null}
+          <div className="space-y-4">
+            <AutoTemplateField
+              lightMode={lightMode}
+              label="Fila: você é o próximo"
+              hint={
+                <>
+                  Quando o cliente vira o 1º da espera. Texto deve pedir para <strong>aguardar a chamada</strong>
+                  — ainda não é a vez de se apresentar.
+                </>
+              }
+              value={queueNextTemplate}
+              onChange={setQueueNextTemplate}
+              defaultValue={DEFAULT_QUEUE_NEXT_TEMPLATE}
+              tokens={QUEUE_TOKENS}
+              previewName={salon?.name || 'Barbearia'}
+              previewLink={publicUrl || undefined}
+              enabled={autoQueueNextEnabled}
+              onEnabledChange={setAutoQueueNextEnabled}
+            />
+            <AutoTemplateField
+              lightMode={lightMode}
+              label="Fila: posição atualizada"
+              hint={
+                <>
+                  Quando a posição de espera muda e o cliente <strong>não</strong> é o próximo. Use{' '}
+                  {'{posicao}'} para o número na espera.
+                </>
+              }
+              value={queuePositionTemplate}
+              onChange={setQueuePositionTemplate}
+              defaultValue={DEFAULT_QUEUE_POSITION_TEMPLATE}
+              tokens={QUEUE_TOKENS}
+              previewName={salon?.name || 'Barbearia'}
+              previewLink={publicUrl || undefined}
+              enabled={autoQueuePositionEnabled}
+              onEnabledChange={setAutoQueuePositionEnabled}
+            />
+            <AutoTemplateField
+              lightMode={lightMode}
+              label="Fila: cliente chamado"
+              hint={
+                <>
+                  Quando o barbeiro chama o cliente (<strong>IN_PROGRESS</strong>). Peça para se apresentar à
+                  cadeira.
+                </>
+              }
+              value={queueCalledTemplate}
+              onChange={setQueueCalledTemplate}
+              defaultValue={DEFAULT_QUEUE_CALLED_TEMPLATE}
+              tokens={QUEUE_TOKENS.filter(([token]) => token !== '{posicao}' && token !== '{linkFila}')}
+              previewName={salon?.name || 'Barbearia'}
+              enabled={autoQueueCalledEnabled}
+              onEnabledChange={setAutoQueueCalledEnabled}
+            />
+          </div>
+        </div>
+
+        <div
+          className={`mt-5 rounded-xl border p-4 ${
+            lightMode ? 'border-slate-200 bg-slate-50' : 'border-slate-600 bg-[#142035]/60'
+          }`}
+        >
           <h4 className={`mb-3 text-sm font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
-            3. Automação da agenda
+            4. Automação da agenda
           </h4>
           <p className={`mb-3 text-[11px] leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
             O lembrete usa o interruptor ao lado do texto acima. Desligá-lo não desliga as outras mensagens.

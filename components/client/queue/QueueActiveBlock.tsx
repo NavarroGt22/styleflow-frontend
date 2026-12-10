@@ -33,7 +33,7 @@ export function QueueActiveBlock({ entry, brandColor }: Props) {
         </div>
         <div>
           <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
-            Atendimento em Andamento
+            {isMe ? 'Sua vez — apresente-se / em atendimento' : 'Atendimento em andamento'}
           </span>
           <h3 className="mt-0.5 text-lg font-extrabold text-slate-900 dark:text-white">
             {entry.customerName}

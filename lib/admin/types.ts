@@ -265,6 +265,19 @@ export type AdminTabProps = {
   onNavigateTab?: (tab: AdminTab, options?: { salonSubTab?: 'general' | 'temas' | 'expediente' | 'comissao' | 'fila' }) => void
 }
 
+export type QueueWhatsAppDispatchEvent = 'QUEUE_POSITION' | 'QUEUE_NEXT' | 'QUEUE_CALLED'
+
+/** Histórico recente de avisos WhatsApp da sessão (embutido no GET da fila). */
+export type QueueWhatsAppDispatch = {
+  entryId: string
+  event: QueueWhatsAppDispatchEvent | string
+  waitingPosition: number
+  ok: boolean
+  unavailableReason?: string | null
+  createdAt: string
+  toPhoneMasked?: string | null
+}
+
 export type QueueEntry = {
   id: string
   position: number
@@ -342,6 +355,12 @@ export type SalonSettings = {
   autoMsgCancelSalonEnabled?: boolean
   autoMsgCancelClientEnabled?: boolean
   autoMsgRescheduleEnabled?: boolean
+  autoMsgQueuePositionEnabled?: boolean
+  autoMsgQueueNextEnabled?: boolean
+  autoMsgQueueCalledEnabled?: boolean
+  whatsappQueuePositionTemplate?: string | null
+  whatsappQueueNextTemplate?: string | null
+  whatsappQueueCalledTemplate?: string | null
   whatsappWinbackTemplate?: string | null
   whatsappWinbackEnabled?: boolean
   whatsappWinbackDays?: number
@@ -382,6 +401,7 @@ export type QueueSession = {
   isOpen?: boolean
   entries?: QueueEntry[]
   professional?: { user?: { name?: string } }
+  recentWhatsAppDispatches?: QueueWhatsAppDispatch[]
 }
 
 export type AdminDashboardProps = {

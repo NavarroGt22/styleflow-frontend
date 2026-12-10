@@ -16,7 +16,15 @@ import AdminCheckoutModal from '../AdminCheckoutModal'
 import QueuePermanentQrCard from '../QueuePermanentQrCard'
 import { AdminButton, AdminEmpty, AdminError, AdminLoading, AdminModal, inputClass, labelClass } from '../ui/AdminUi'
 import { useConfirm } from '../ui/useConfirm'
-import type { AdminTabProps, Appointment, Professional, QueueEntry, QueueSession, Service } from '@/lib/admin/types'
+import type {
+  AdminTabProps,
+  Appointment,
+  Professional,
+  QueueEntry,
+  QueueSession,
+  QueueWhatsAppDispatch,
+  Service,
+} from '@/lib/admin/types'
 import { resolveQueuePublicUrl } from '@/lib/admin/platform-urls'
 import {
   addWalkInToQueue,
@@ -62,6 +70,70 @@ function entryService(entry: QueueEntry) {
   const items = entry.appointment?.items as Array<{ name?: string }> | undefined
   if (items?.length) return items.map((row) => row.name).filter(Boolean).join(' + ') || 'Serviço'
   return entry.appointment?.service?.name || entry.serviceName || entry.service?.name || 'Serviço'
+}
+
+function latestDispatchForEntry(
+  dispatches: QueueWhatsAppDispatch[] | undefined,
+  entryId: string,
+): QueueWhatsAppDispatch | null {
+  if (!dispatches?.length) return null
+  return dispatches.find((row) => row.entryId === entryId) ?? null
+}
+
+function queueDispatchEventLabel(event: string) {
+  if (event === 'QUEUE_CALLED') return 'chamado'
+  if (event === 'QUEUE_NEXT') return 'próximo'
+  if (event === 'QUEUE_POSITION') return 'posição'
+  return 'aviso'
+}
+
+function queueDispatchStatus(dispatch: QueueWhatsAppDispatch | null): {
+  label: string
+  tone: 'ok' | 'fail' | 'unavailable' | 'none'
+} {
+  if (!dispatch) return { label: '', tone: 'none' }
+  const kind = queueDispatchEventLabel(dispatch.event)
+  if (dispatch.ok) return { label: `WhatsApp ${kind}: enviado`, tone: 'ok' }
+  const reason = (dispatch.unavailableReason || '').toUpperCase()
+  if (
+    reason.includes('NO_PHONE') ||
+    reason.includes('FLAG_DISABLED') ||
+    reason.includes('UNAVAILABLE') ||
+    reason.includes('NO_GATEWAY') ||
+    reason.includes('NO_INSTANCE') ||
+    reason.includes('NOT_CONNECTED')
+  ) {
+    return { label: `WhatsApp ${kind}: indisponível`, tone: 'unavailable' }
+  }
+  return { label: `WhatsApp ${kind}: falha (fila ok)`, tone: 'fail' }
+}
+
+function QueueWhatsAppStatusBadge({
+  dispatch,
+  lightMode,
+}: {
+  dispatch: QueueWhatsAppDispatch | null
+  lightMode: boolean
+}) {
+  const status = queueDispatchStatus(dispatch)
+  if (status.tone === 'none') return null
+  const className =
+    status.tone === 'ok'
+      ? lightMode
+        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+        : 'border-emerald-800/50 bg-emerald-950/30 text-emerald-200'
+      : status.tone === 'unavailable'
+        ? lightMode
+          ? 'border-amber-200 bg-amber-50 text-amber-900'
+          : 'border-amber-900/40 bg-amber-950/30 text-amber-100'
+        : lightMode
+          ? 'border-rose-200 bg-rose-50 text-rose-800'
+          : 'border-rose-900/40 bg-rose-950/30 text-rose-200'
+  return (
+    <span className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-[10px] font-semibold ${className}`}>
+      {status.label}
+    </span>
+  )
 }
 
 function entryDuration(entry: QueueEntry) {
@@ -171,6 +243,7 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
     () => (session?.entries ?? []).find((e) => e.status === 'IN_PROGRESS') ?? null,
     [session],
   )
+  const recentDispatches = session?.recentWhatsAppDispatches
 
   // Finalização automática ao fim do tempo do serviço (quando queueAutoAdvance estiver ativo)
   useEffect(() => {
@@ -437,6 +510,12 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
                 </span>
                 <h2 className="mt-4 text-2xl font-black leading-tight">{entryName(activeEntry)}</h2>
                 <p className="mt-1 text-xs font-semibold text-white/80">{entryService(activeEntry)}</p>
+                <div className="mt-2">
+                  <QueueWhatsAppStatusBadge
+                    dispatch={latestDispatchForEntry(recentDispatches, activeEntry.id)}
+                    lightMode={false}
+                  />
+                </div>
                 <div className="mt-8 flex items-center justify-between rounded-xl border border-white/15 bg-white/10 p-4 backdrop-blur-md">
                   <div>
                     <span className="block text-xs font-bold text-white/70">Tempo decorrido:</span>
@@ -524,7 +603,12 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
                           <h4 className={`font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>{entryName(entry)}</h4>
                           <p className="mt-0.5 text-xs text-slate-500">
                             {entryService(entry)} • Duração: {entryDuration(entry)} min
+                            {index === 0 ? ' · próximo (aguarde a chamada)' : ''}
                           </p>
+                          <QueueWhatsAppStatusBadge
+                            dispatch={latestDispatchForEntry(recentDispatches, entry.id)}
+                            lightMode={lightMode}
+                          />
                         </div>
                       </div>
                       <div className="flex items-center gap-4">

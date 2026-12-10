@@ -14,6 +14,14 @@ export function QueueEntryCard({ entry, index, brandColor }: Props) {
     minute: '2-digit',
   })
   const isMe = entry.isCurrentUser
+  const isNext = index === 0
+  const statusCopy = isMe
+    ? isNext
+      ? 'Você é o próximo — aguarde a chamada'
+      : `Você é o Nº ${index + 1} na espera`
+    : isNext
+      ? 'Próximo — aguardando chamada'
+      : `Nº ${index + 1} na espera`
 
   return (
     <div
@@ -52,6 +60,13 @@ export function QueueEntryCard({ entry, index, brandColor }: Props) {
           <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
             {entry.serviceName}
           </p>
+          <p
+            className={`mt-1 text-[10px] font-bold uppercase tracking-wide ${
+              isMe ? 'text-slate-700 dark:text-slate-200' : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {statusCopy}
+          </p>
         </div>
       </div>
       <span
@@ -62,7 +77,7 @@ export function QueueEntryCard({ entry, index, brandColor }: Props) {
         }`}
         style={isMe ? { backgroundColor: brandColor } : undefined}
       >
-        Previsão: {estTime}
+        Estimativa: {estTime}
       </span>
     </div>
   )

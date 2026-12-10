@@ -1,6 +1,8 @@
 import { apiUrl } from '@/lib/config'
 import { clearSession, getSessionToken, isAdminSessionExpired, redirectToAdminLogin } from './auth'
 
+const LOCALHOST_DEV_TOKEN = 'localhost-dev-token'
+
 export async function authFetch(path: string, options: RequestInit = {}): Promise<Response> {
   if (typeof window !== 'undefined' && isAdminSessionExpired()) {
     redirectToAdminLogin(`${window.location.pathname}${window.location.search}`, 'session_expired')
@@ -8,16 +10,17 @@ export async function authFetch(path: string, options: RequestInit = {}): Promis
   }
 
   const token = getSessionToken()
+  const isLocalhostDevSession = token === LOCALHOST_DEV_TOKEN
   const headers = new Headers(options.headers ?? {})
 
-  if (token) headers.set('Authorization', `Bearer ${token}`)
+  if (token && !isLocalhostDevSession) headers.set('Authorization', `Bearer ${token}`)
   if (options.body && !headers.has('Content-Type') && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json')
   }
 
   const response = await fetch(apiUrl(path), { ...options, headers })
 
-  if (response.status === 401 && typeof window !== 'undefined') {
+  if (response.status === 401 && typeof window !== 'undefined' && !isLocalhostDevSession) {
     clearSession()
     const next = encodeURIComponent(`${window.location.pathname}${window.location.search}`)
     window.location.href = `/login?next=${next}`

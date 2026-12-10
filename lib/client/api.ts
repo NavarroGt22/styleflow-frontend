@@ -14,6 +14,8 @@ function resolveRequestUrl(url: string): string {
   return url;
 }
 
+const LOCALHOST_DEV_TOKEN = 'localhost-dev-token';
+
 export async function secureFetch(url: string, options: RequestInit = {}): Promise<Response> {
   const resolvedUrl = resolveRequestUrl(url);
   const isAdmin = window.location.pathname.startsWith('/admin');
@@ -23,9 +25,10 @@ export async function secureFetch(url: string, options: RequestInit = {}): Promi
   const userKey = isAdmin ? 'user' : 'client_user';
 
   const token = sessionStorage.getItem(tokenKey);
+  const isLocalhostDevSession = token === LOCALHOST_DEV_TOKEN;
 
   const headers = new Headers(options.headers || {});
-  if (token && isInternalApiUrl(resolvedUrl)) {
+  if (token && isInternalApiUrl(resolvedUrl) && !isLocalhostDevSession) {
     headers.set('Authorization', `Bearer ${token}`);
   }
   if (options.body && !headers.has('Content-Type') && !(options.body instanceof FormData)) {
@@ -38,6 +41,11 @@ export async function secureFetch(url: string, options: RequestInit = {}): Promi
     let response = await fetch(resolvedUrl, options);
 
     if (response.status === 401) {
+      // Sessão local de teste: não limpa login nem manda de volta para /login.
+      if (isLocalhostDevSession) {
+        return response;
+      }
+
       const refreshToken = sessionStorage.getItem(refreshKey);
 
       if (!refreshToken) {
