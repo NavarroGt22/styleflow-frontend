@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import {
   CalendarDays,
@@ -39,7 +40,9 @@ import { TENANT_LEVEL_LABELS, type TenantLevel } from '@/lib/admin/tenant-plans'
 import AdminServicesTab from './tabs/AdminServicesTab'
 import AdminSubscriptionsTab from './tabs/AdminSubscriptionsTab'
 import AdminAgendaTab from './tabs/AdminAgendaTab'
+import AdminAgendaMenu2 from './tabs/AdminAgendaMenu2'
 import AdminCancelledTab from './tabs/AdminCancelledTab'
+import { fetchSalon } from '@/lib/admin/api'
 import AdminFinancialTab from './tabs/AdminFinancialTab'
 import AdminTeamTab from './tabs/AdminTeamTab'
 import AdminStockTab from './tabs/AdminStockTab'
@@ -138,6 +141,28 @@ export default function AdminDashboard({
   const [resolvedSalonId, setResolvedSalonId] = useState<string | undefined>(salonId ?? salonFromSession?.id)
   const [fetchedBrandColor, setFetchedBrandColor] = useState<string | null>(null)
   const [tenantIconUrl, setTenantIconUrl] = useState<string | null>(null)
+  /** Layout da agenda: banco + cache local; ?agendaLayout= forçado na branch de design. */
+  const [agendaLayout, setAgendaLayout] = useState<'menu1' | 'menu2'>(() => {
+    if (typeof window === 'undefined') return 'menu1'
+    const forced = new URLSearchParams(window.location.search).get('agendaLayout')
+    if (forced === 'menu2' || forced === 'menu1') return forced
+    try {
+      const cached = localStorage.getItem(`mcj_agenda_layout_${salonSlug}`)
+      if (cached === 'menu2' || cached === 'menu1') return cached
+    } catch {
+      /* ignore */
+    }
+    return 'menu1'
+  })
+
+  function applyAgendaLayout(next: 'menu1' | 'menu2') {
+    setAgendaLayout(next)
+    try {
+      localStorage.setItem(`mcj_agenda_layout_${salonSlug}`, next)
+    } catch {
+      /* ignore */
+    }
+  }
   const [activeTab, setActiveTab] = useState<AdminTab>(isReceptionist ? 'agenda' : 'services')
   const [lightMode, setLightMode] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -238,6 +263,10 @@ export default function AdminDashboard({
             setFetchedBrandColor(color.trim())
           }
           if (icon) setTenantIconUrl(icon)
+          const layoutFromPublic = data?.salon?.adminAgendaLayout
+          if (layoutFromPublic === 'menu2' || layoutFromPublic === 'menu1') {
+            applyAgendaLayout(layoutFromPublic)
+          }
         }
       } catch {
         /* fallback */
@@ -251,11 +280,64 @@ export default function AdminDashboard({
   }, [salonSlug, primaryColor, resolvedSalonId])
 
   useEffect(() => {
-    if (!mobileNavOpen) return
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    // Override local na branch de design: /admin/leleco?agendaLayout=menu2
+    if (typeof window !== 'undefined') {
+      const forced = new URLSearchParams(window.location.search).get('agendaLayout')
+      if (forced === 'menu2' || forced === 'menu1') {
+        applyAgendaLayout(forced)
+        return
+      }
+    }
+    if (!resolvedSalonId) return
+    let cancelled = false
+    fetchSalon(resolvedSalonId)
+      .then((salon) => {
+        if (cancelled) return
+        // Só aplica se a API trouxer o campo — evita sobrescrever cache com menu1
+        // quando a resposta vier sem adminAgendaLayout.
+        if (salon.adminAgendaLayout === 'menu2' || salon.adminAgendaLayout === 'menu1') {
+          applyAgendaLayout(salon.adminAgendaLayout)
+        }
+      })
+      .catch(() => {
+        // Mantém cache/localStorage — não volta para menu1 se a API falhar.
+      })
     return () => {
-      document.body.style.overflow = prev
+      cancelled = true
+    }
+  }, [resolvedSalonId, salonSlug])
+
+  useEffect(() => {
+    if (!mobileNavOpen) return
+    const body = document.body
+    const html = document.documentElement
+    const scrollY = window.scrollY
+    const prevBody = {
+      overflow: body.style.overflow,
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+    }
+    const prevHtmlOverflow = html.style.overflow
+    // iOS Safari: overflow:hidden sozinho não trava o scroll — fixa o body.
+    body.style.overflow = 'hidden'
+    body.style.position = 'fixed'
+    body.style.top = `-${scrollY}px`
+    body.style.left = '0'
+    body.style.right = '0'
+    body.style.width = '100%'
+    html.style.overflow = 'hidden'
+    return () => {
+      body.style.overflow = prevBody.overflow
+      body.style.position = prevBody.position
+      body.style.top = prevBody.top
+      body.style.left = prevBody.left
+      body.style.right = prevBody.right
+      body.style.width = prevBody.width
+      html.style.overflow = prevHtmlOverflow
+      window.scrollTo(0, scrollY)
     }
   }, [mobileNavOpen])
 
@@ -277,11 +359,12 @@ export default function AdminDashboard({
               aria-label={mobileNavOpen ? 'Fechar menu' : 'Abrir menu'}
               aria-expanded={mobileNavOpen}
               onClick={() => setMobileNavOpen((v) => !v)}
-              className={`grid size-10 shrink-0 place-items-center rounded-xl transition md:hidden ${
+              className={`relative z-[60] grid size-11 shrink-0 place-items-center rounded-xl transition md:hidden ${
                 lightMode
                   ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
                   : 'border border-slate-700 bg-[#142035] text-slate-200 hover:bg-slate-800'
               }`}
+              style={{ WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation' }}
             >
               {mobileNavOpen ? <X className="size-5" /> : <Menu className="size-5" />}
             </button>
@@ -414,93 +497,112 @@ export default function AdminDashboard({
             </p>
           </div>
 
-          {mobileNavOpen ? (
-            <div
-              className="fixed inset-0 z-50 md:hidden"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Menu de funções"
-            >
-              <button
-                type="button"
-                aria-label="Fechar menu"
-                className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-                onClick={() => setMobileNavOpen(false)}
-              />
-              <aside
-                className={`absolute inset-y-0 left-0 flex w-[min(100%,300px)] flex-col border-r shadow-2xl transition-transform duration-300 ease-out animate-in slide-in-from-left ${
-                  lightMode
-                    ? 'border-slate-200 bg-white text-slate-900'
-                    : 'border-slate-700 bg-[#0b1224] text-slate-100'
-                }`}
-              >
+          {/* Portal no body: Safari iOS quebra fixed dentro de overflow-x-hidden do shell. */}
+          {mobileNavOpen && typeof document !== 'undefined'
+            ? createPortal(
                 <div
-                  className={`flex items-center justify-between border-b px-4 py-4 ${
-                    lightMode ? 'border-slate-200' : 'border-slate-700'
-                  }`}
+                  className="fixed inset-0 z-[200] md:hidden"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Menu de funções"
+                  style={{
+                    // Cobrir safe-area / barra do Safari
+                    paddingTop: 'env(safe-area-inset-top)',
+                    paddingBottom: 'env(safe-area-inset-bottom)',
+                  }}
                 >
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-                    Funções
-                  </p>
                   <button
                     type="button"
                     aria-label="Fechar menu"
+                    className="absolute inset-0 bg-black/60"
                     onClick={() => setMobileNavOpen(false)}
-                    className={`grid size-9 place-items-center rounded-lg transition ${
-                      lightMode ? 'hover:bg-slate-100' : 'hover:bg-[#1d2a3e]'
+                  />
+                  <aside
+                    className={`absolute inset-y-0 left-0 flex w-[min(100%,300px)] max-w-[85vw] flex-col border-r shadow-2xl ${
+                      lightMode
+                        ? 'border-slate-200 bg-white text-slate-900'
+                        : 'border-slate-700 bg-[#0b1224] text-slate-100'
                     }`}
+                    style={{
+                      paddingTop: 'env(safe-area-inset-top)',
+                      paddingBottom: 'env(safe-area-inset-bottom)',
+                      // Evita transform/animation que no Safari às vezes deixa o painel fora da tela
+                      WebkitTransform: 'translateZ(0)',
+                      transform: 'translateZ(0)',
+                    }}
                   >
-                    <X className="size-4" />
-                  </button>
-                </div>
-                <nav aria-label="Navegação administrativa mobile" className="flex-1 space-y-1 overflow-y-auto p-3">
-                  {canOpenMyLink ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileNavOpen(false)
-                        setMyLinkOpen(true)
-                      }}
-                      className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-medium transition ${
-                        lightMode
-                          ? 'border-transparent text-slate-600 hover:bg-slate-50'
-                          : 'border-transparent text-slate-300 hover:bg-[#1d2a3e]/70'
+                    <div
+                      className={`flex items-center justify-between border-b px-4 py-4 ${
+                        lightMode ? 'border-slate-200' : 'border-slate-700'
                       }`}
                     >
-                      <Link2 className="size-4 shrink-0" />
-                      <span className="flex-1">Meu link</span>
-                    </button>
-                  ) : null}
-                  {visibleTabs.map(({ id, label, icon: Icon }) => {
-                    const selected = activeTab === id
-                    return (
+                      <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                        Funções
+                      </p>
                       <button
-                        key={id}
                         type="button"
-                        onClick={() => {
-                          handleNavigateTab(id)
-                        }}
-                        className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-medium transition ${
-                          selected
-                            ? lightMode
-                              ? 'border-slate-900 bg-slate-50 text-slate-900'
-                              : 'border-white/80 bg-[#1d2a3e] text-white'
-                            : lightMode
-                              ? 'border-transparent text-slate-600 hover:bg-slate-50'
-                              : 'border-transparent text-slate-300 hover:bg-[#1d2a3e]/70'
+                        aria-label="Fechar menu"
+                        onClick={() => setMobileNavOpen(false)}
+                        className={`grid size-9 place-items-center rounded-lg transition ${
+                          lightMode ? 'hover:bg-slate-100' : 'hover:bg-[#1d2a3e]'
                         }`}
                       >
-                        <Icon
-                          className={`size-4 shrink-0 ${selected ? 'text-[var(--brand)]' : ''}`}
-                        />
-                        <span className="flex-1">{label}</span>
+                        <X className="size-4" />
                       </button>
-                    )
-                  })}
-                </nav>
-              </aside>
-            </div>
-          ) : null}
+                    </div>
+                    <nav
+                      aria-label="Navegação administrativa mobile"
+                      className="flex-1 space-y-1 overflow-y-auto overscroll-contain p-3 [-webkit-overflow-scrolling:touch]"
+                    >
+                      {canOpenMyLink ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileNavOpen(false)
+                            setMyLinkOpen(true)
+                          }}
+                          className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-medium transition ${
+                            lightMode
+                              ? 'border-transparent text-slate-600 hover:bg-slate-50'
+                              : 'border-transparent text-slate-300 hover:bg-[#1d2a3e]/70'
+                          }`}
+                        >
+                          <Link2 className="size-4 shrink-0" />
+                          <span className="flex-1">Meu link</span>
+                        </button>
+                      ) : null}
+                      {visibleTabs.map(({ id, label, icon: Icon }) => {
+                        const selected = activeTab === id
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => {
+                              handleNavigateTab(id)
+                            }}
+                            className={`flex w-full min-h-11 items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-medium transition ${
+                              selected
+                                ? lightMode
+                                  ? 'border-slate-900 bg-slate-50 text-slate-900'
+                                  : 'border-white/80 bg-[#1d2a3e] text-white'
+                                : lightMode
+                                  ? 'border-transparent text-slate-600 hover:bg-slate-50'
+                                  : 'border-transparent text-slate-300 hover:bg-[#1d2a3e]/70'
+                            }`}
+                          >
+                            <Icon
+                              className={`size-4 shrink-0 ${selected ? 'text-[var(--brand)]' : ''}`}
+                            />
+                            <span className="flex-1">{label}</span>
+                          </button>
+                        )
+                      })}
+                    </nav>
+                  </aside>
+                </div>,
+                document.body,
+              )
+            : null}
 
           {/* Desktop / tablet: horizontal tabs */}
           <nav
@@ -545,7 +647,11 @@ export default function AdminDashboard({
                   <AdminSubscriptionsTab salonId={resolvedSalonId} lightMode={lightMode} />
                 )}
                 {activeTab === 'agenda' && canRenderTab('agenda') && (
-                  <AdminAgendaTab salonId={resolvedSalonId} lightMode={lightMode} />
+                  agendaLayout === 'menu2' ? (
+                    <AdminAgendaMenu2 salonId={resolvedSalonId} lightMode={lightMode} />
+                  ) : (
+                    <AdminAgendaTab salonId={resolvedSalonId} lightMode={lightMode} />
+                  )
                 )}
                 {activeTab === 'cancelados' && canRenderTab('cancelados') && (
                   <AdminCancelledTab salonId={resolvedSalonId} lightMode={lightMode} />
