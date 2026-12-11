@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowUpRight, Eye, EyeOff, Scissors } from 'lucide-react'
 import { apiUrl } from '@/lib/config'
-import { clearSession, setSession, type SessionUser } from '@/lib/auth'
+import { clearSession, setSession } from '@/lib/auth'
 import {
   clearLoginLockout,
   formatLockoutRemaining,
@@ -17,7 +17,7 @@ import { useTenantFavicon } from '@/lib/client/useTenant'
 import { isAdminCustomHost, isPlatformHost } from '@/lib/client/domains'
 import AdminPageShell from './AdminPageShell'
 
-/** Credenciais fixas só para teste em localhost (não alteram a senha da API de produção). */
+/** Prefill só para agilizar teste local — o login real vem da API. */
 const LOCAL_TEST_EMAIL = 'admin.teste@leleco.com.br'
 const LOCAL_TEST_PASSWORD = '12345678'
 
@@ -26,40 +26,6 @@ type AdminLoginBranding = {
   customBrandName?: string | null
   logoUrl?: string | null
   faviconUrl?: string | null
-}
-
-/** Sessão local fixa do Leleco — só para teste em localhost, sem JWT da API. */
-function buildLocalhostTestSession(): {
-  token: string
-  refreshToken: string
-  user: SessionUser
-} {
-  const salonSession = {
-    id: '5de954d1-1cf2-47f1-a519-feb15e522efa',
-    name: 'Leleco Barbes',
-    slug: 'leleco',
-    primaryColor: '#d5a85c',
-  }
-
-  return {
-    token: 'localhost-dev-token',
-    refreshToken: 'localhost-dev-refresh',
-    user: {
-      id: 'localhost-test-owner',
-      name: 'Joel Teste (localhost)',
-      email: LOCAL_TEST_EMAIL,
-      role: 'OWNER',
-      salons: [salonSession],
-      tenant: {
-        id: 'e6e69c4f-a2c2-4a26-9335-19b7e582aac9',
-        slug: 'leleco',
-        name: 'Leleco',
-        adminLocked: false,
-        primaryColor: '#d5a85c',
-        level: 'PRO',
-      },
-    },
-  }
 }
 
 const inputClass =
@@ -250,24 +216,7 @@ export default function AdminLoginForm() {
 
     setLoading(true)
 
-    const normalizedEmail = email.trim().toLowerCase()
-    const isLocalTestLogin =
-      isLocalHost &&
-      normalizedEmail === LOCAL_TEST_EMAIL &&
-      password === LOCAL_TEST_PASSWORD
-
     try {
-      // Em localhost, essas credenciais abrem o painel sem depender da senha da API de produção.
-      if (isLocalTestLogin) {
-        clearLoginLockout(email)
-        const localSession = buildLocalhostTestSession()
-        setSession(localSession.token, localSession.refreshToken, localSession.user)
-        const next = searchParams.get('next')
-        const nextSlug = next?.match(/^\/admin\/([^/?#]+)/)?.[1]
-        router.replace(nextSlug === 'leleco' && next ? next : '/admin/leleco')
-        return
-      }
-
       const response = await fetch(apiUrl('/auth/login'), {
         method: 'POST',
         // X-Custom-Host: o backend amarra o login ao endereço do painel.

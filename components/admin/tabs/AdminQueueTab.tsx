@@ -14,6 +14,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AdminCheckoutModal from '../AdminCheckoutModal'
 import QueuePermanentQrCard from '../QueuePermanentQrCard'
+import QueueAutomationSettings from '../queue/QueueAutomationSettings'
 import { AdminButton, AdminEmpty, AdminError, AdminLoading, AdminModal, inputClass, labelClass } from '../ui/AdminUi'
 import { useConfirm } from '../ui/useConfirm'
 import type {
@@ -390,43 +391,48 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
   if (!selectedInQueueMode) {
     const isSelf = Boolean(myProfessionalId && selectedProf === myProfessionalId)
     return (
-      <div
-        className={`rounded-2xl border p-8 text-center shadow-sm ${
-          lightMode ? 'border-gray-100 bg-white' : 'border-slate-700 bg-slate-800'
-        }`}
-      >
-        <Clock className="mx-auto mb-4 size-12 text-slate-400" />
-        <h2 className={`mb-2 text-xl font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>
-          Fila dinâmica indisponível neste contexto
-        </h2>
-        <p className={`mx-auto mb-6 max-w-md text-sm ${lightMode ? 'text-gray-500' : 'text-slate-400'}`}>
-          {isSelf
-            ? 'Seu atendimento está em agenda com horário (ou herdando o padrão do salão). Em Meu link, escolha “Fila dinâmica” para atender sem hora marcada — isso não altera o padrão do estabelecimento.'
-            : salon?.queueMode
-              ? 'O profissional selecionado está em agenda com horário. Escolha outro barbeiro ou peça que ele altere a modalidade em Meu link.'
-              : 'O padrão do salão está em agenda. O dono pode ativar a fila em Meu Salão, ou o barbeiro pode escolher “Fila dinâmica” no próprio Meu link.'}
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          {isOwner ? (
-            <AdminButton onClick={() => onNavigateTab?.('salao', { salonSubTab: 'fila' })}>
-              Ir para Configurações do Salão
-            </AdminButton>
-          ) : null}
-          {professionals.length > 1 ? (
-            <select
-              value={selectedProf}
-              onChange={(e) => setSelectedProf(e.target.value)}
-              className={inputClass(lightMode)}
-            >
-              {professionals.map((pro) => (
-                <option key={pro.id} value={pro.id}>
-                  {pro.user?.name || 'Profissional'}
-                  {isEffectiveQueueMode(pro, salon) ? ' · fila' : ' · agenda'}
-                </option>
-              ))}
-            </select>
-          ) : null}
+      <div className="space-y-8">
+        <div
+          className={`rounded-2xl border p-8 text-center shadow-sm ${
+            lightMode ? 'border-gray-100 bg-white' : 'border-slate-700 bg-slate-800'
+          }`}
+        >
+          <Clock className="mx-auto mb-4 size-12 text-slate-400" />
+          <h2 className={`mb-2 text-xl font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>
+            Fila dinâmica indisponível neste contexto
+          </h2>
+          <p className={`mx-auto mb-6 max-w-md text-sm ${lightMode ? 'text-gray-500' : 'text-slate-400'}`}>
+            {isSelf
+              ? 'Seu atendimento está em agenda com horário (ou herdando o padrão do salão). Em Meu link, escolha “Fila dinâmica” para atender sem hora marcada — isso não altera o padrão do estabelecimento.'
+              : salon?.queueMode
+                ? 'O profissional selecionado está em agenda com horário. Escolha outro barbeiro ou peça que ele altere a modalidade em Meu link.'
+                : 'O padrão do salão está em agenda. O dono pode ativar a fila em Meu Salão, ou o barbeiro pode escolher “Fila dinâmica” no próprio Meu link.'}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {isOwner ? (
+              <AdminButton onClick={() => onNavigateTab?.('salao', { salonSubTab: 'fila' })}>
+                Ir para Configurações do Salão
+              </AdminButton>
+            ) : null}
+            {professionals.length > 1 ? (
+              <select
+                value={selectedProf}
+                onChange={(e) => setSelectedProf(e.target.value)}
+                className={inputClass(lightMode)}
+              >
+                {professionals.map((pro) => (
+                  <option key={pro.id} value={pro.id}>
+                    {pro.user?.name || 'Profissional'}
+                    {isEffectiveQueueMode(pro, salon) ? ' · fila' : ' · agenda'}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
         </div>
+        {isOwner ? (
+          <QueueAutomationSettings salonId={salonId} salonSlug={salonSlug} lightMode={lightMode} />
+        ) : null}
       </div>
     )
   }
@@ -511,6 +517,12 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
       {salon.queueAllowClientView !== false && publicUrl ? (
         <div className="mb-8">
           <QueuePermanentQrCard url={publicUrl} salonName={salon.name} lightMode={lightMode} />
+        </div>
+      ) : null}
+
+      {isOwner ? (
+        <div className="mb-8">
+          <QueueAutomationSettings salonId={salonId} salonSlug={salonSlug} lightMode={lightMode} />
         </div>
       ) : null}
 
