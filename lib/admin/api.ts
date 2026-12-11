@@ -12,6 +12,8 @@ import type {
   MyProfessionalProfile,
   Product,
   Professional,
+  ProfessionalWhatsAppMine,
+  ProfessionalWhatsAppUpdate,
   QueueSession,
   SalonSettings,
   Service,
@@ -619,6 +621,21 @@ export async function disconnectEvolutionWhatsApp(
 ): Promise<EvolutionWhatsAppStatus> {
   const response = await authFetch(`/establishments/${salonId}/whatsapp/evolution/disconnect`, {
     method: 'POST',
+  })
+  return parseJson(response)
+}
+
+export async function fetchMyWhatsApp(): Promise<ProfessionalWhatsAppMine> {
+  const response = await authFetch('/professionals/me/whatsapp')
+  return parseJson(response)
+}
+
+export async function updateMyWhatsApp(
+  data: ProfessionalWhatsAppUpdate,
+): Promise<ProfessionalWhatsAppMine & { message?: string }> {
+  const response = await authFetch('/professionals/me/whatsapp', {
+    method: 'PUT',
+    body: JSON.stringify(data),
   })
   return parseJson(response)
 }

@@ -93,6 +93,7 @@ export type Appointment = {
   status: string
   startTime: string
   endTime?: string | null
+  professionalId?: string
   couponId?: string | null
   discountPercent?: number | null
   discountAmount?: number | null
@@ -108,7 +109,7 @@ export type Appointment = {
     kind?: string
     coveredBySubscription?: boolean
   }>
-  professional?: { user?: { name?: string } }
+  professional?: { id?: string; user?: { name?: string } }
   /** Preenchido quando o PIX do serviço já foi registrado. null = ainda não pago. */
   paidAt?: string | null
   coveredBySubscription?: boolean
@@ -342,6 +343,8 @@ export type SalonSettings = {
   appointmentRemindMinutes?: number
   queueAllowSkip?: boolean
   queueSkipTimeoutMin?: number
+  /** Layout da agenda admin: menu1 (produção) | menu2 (design). Só via banco. */
+  adminAgendaLayout?: 'menu1' | 'menu2'
   whatsappTemplate?: string | null
   whatsappBookingTemplate?: string | null
   whatsappCancelSalonTemplate?: string | null
@@ -391,7 +394,43 @@ export type SalonSettings = {
     heroImageUrl?: string | null
     faviconUrl?: string | null
     lpSinceYear?: number | null
+    /** FREE | BASIC | PRO | ENTERPRISE. Automação WhatsApp só persiste em PRO/ENTERPRISE. */
+    level?: string | null
   }
+}
+
+/** GET/PUT /professionals/me/whatsapp — null em flag/template = herdar o salão. */
+export type ProfessionalWhatsAppMine = {
+  professionalId?: string
+  salonId?: string
+  source: 'HERDAR_SALAO' | 'PROPRIO'
+  whatsappNumber: string | null
+  evolutionInstance: string | null
+  templates: Partial<Record<string, string | null>>
+  flags: Partial<Record<string, boolean | null>>
+  salon: {
+    whatsappEvolutionInstance: string | null
+    whatsappGatewayUrl: string | null
+    templates?: Partial<Record<string, string | null>>
+  }
+  effective: { source: string; instance: string; professionalId?: string } | null
+  resolveError: string | null
+  evolutionConfigured?: boolean
+  /** A API devolve false até a Evolution confirmar a instance. */
+  connected: boolean
+}
+
+export type ProfessionalWhatsAppUpdate = {
+  source?: 'HERDAR_SALAO' | 'PROPRIO'
+  whatsappNumber?: string | null
+  evolutionInstance?: string | null
+  whatsappBookingTemplate?: string | null
+  whatsappQueuePositionTemplate?: string | null
+  whatsappQueueNextTemplate?: string | null
+  whatsappQueueCalledTemplate?: string | null
+  autoMsgQueuePositionEnabled?: boolean | null
+  autoMsgQueueNextEnabled?: boolean | null
+  autoMsgQueueCalledEnabled?: boolean | null
 }
 
 export type QueueSession = {

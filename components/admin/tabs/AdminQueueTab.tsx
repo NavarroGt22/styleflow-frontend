@@ -77,7 +77,12 @@ function latestDispatchForEntry(
   entryId: string,
 ): QueueWhatsAppDispatch | null {
   if (!dispatches?.length) return null
-  return dispatches.find((row) => row.entryId === entryId) ?? null
+  let latest: QueueWhatsAppDispatch | null = null
+  for (const row of dispatches) {
+    if (row.entryId !== entryId) continue
+    if (!latest || row.createdAt > latest.createdAt) latest = row
+  }
+  return latest
 }
 
 function queueDispatchEventLabel(event: string) {
@@ -87,25 +92,50 @@ function queueDispatchEventLabel(event: string) {
   return 'aviso'
 }
 
+const QUEUE_DISPATCH_UNAVAILABLE = new Set([
+  'FLAG_DISABLED',
+  'NO_PHONE',
+  'STALE_POSITION',
+  'ENTRY_NOT_FOUND',
+  'GATEWAY_NOT_CONFIGURED',
+  'SALON_WHATSAPP_INSTANCE_MISSING',
+  'PROFESSIONAL_WHATSAPP_INSTANCE_MISSING',
+  'SENDER_RESOLVE_ERROR',
+])
+
 function queueDispatchStatus(dispatch: QueueWhatsAppDispatch | null): {
   label: string
   tone: 'ok' | 'fail' | 'unavailable' | 'none'
+  title: string
 } {
-  if (!dispatch) return { label: '', tone: 'none' }
+  if (!dispatch) return { label: '', tone: 'none', title: '' }
   const kind = queueDispatchEventLabel(dispatch.event)
-  if (dispatch.ok) return { label: `WhatsApp ${kind}: enviado`, tone: 'ok' }
-  const reason = (dispatch.unavailableReason || '').toUpperCase()
-  if (
-    reason.includes('NO_PHONE') ||
-    reason.includes('FLAG_DISABLED') ||
-    reason.includes('UNAVAILABLE') ||
-    reason.includes('NO_GATEWAY') ||
-    reason.includes('NO_INSTANCE') ||
-    reason.includes('NOT_CONNECTED')
-  ) {
-    return { label: `WhatsApp ${kind}: indisponível`, tone: 'unavailable' }
+  if (dispatch.ok) {
+    return {
+      label: `WhatsApp ${kind}: enviado`,
+      tone: 'ok',
+      title: 'O aviso saiu. A chamada da fila não depende deste envio.',
+    }
   }
-  return { label: `WhatsApp ${kind}: falha (fila ok)`, tone: 'fail' }
+  const reason = (dispatch.unavailableReason || '').trim().toUpperCase()
+  const unavailable =
+    QUEUE_DISPATCH_UNAVAILABLE.has(reason) ||
+    reason.includes('INSTANCE_MISSING') ||
+    reason.includes('GATEWAY_NOT') ||
+    reason.includes('NO_PHONE') ||
+    reason.includes('NOT_CONNECTED')
+  if (unavailable) {
+    return {
+      label: `WhatsApp ${kind}: indisponível`,
+      tone: 'unavailable',
+      title: 'O aviso não foi enviado. A posição na fila continua válida.',
+    }
+  }
+  return {
+    label: `WhatsApp ${kind}: falha (fila ok)`,
+    tone: 'fail',
+    title: 'Falha só no WhatsApp. A chamada ou a posição na fila não foi desfeita.',
+  }
 }
 
 function QueueWhatsAppStatusBadge({
@@ -130,7 +160,10 @@ function QueueWhatsAppStatusBadge({
           ? 'border-rose-200 bg-rose-50 text-rose-800'
           : 'border-rose-900/40 bg-rose-950/30 text-rose-200'
   return (
-    <span className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-[10px] font-semibold ${className}`}>
+    <span
+      title={status.title}
+      className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-[10px] font-semibold ${className}`}
+    >
       {status.label}
     </span>
   )

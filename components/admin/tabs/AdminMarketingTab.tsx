@@ -110,10 +110,31 @@ const SYSTEM_TEMPLATE_OPTIONS = [
 const QUEUE_TOKENS = [
   ['{cliente}', 'Nome'],
   ['{barbeiro}', 'Barbeiro'],
+  ['{profissional}', 'Profissional'],
   ['{estabelecimento}', 'Salão'],
   ['{posicao}', 'Posição'],
   ['{linkFila}', 'Link da fila'],
+  ['{link}', 'Link'],
 ] as const
+
+function readQueueAutomation(data: SalonSettings) {
+  return {
+    positionOn: data.autoMsgQueuePositionEnabled === true,
+    nextOn: data.autoMsgQueueNextEnabled === true,
+    calledOn: data.autoMsgQueueCalledEnabled === true,
+    positionTemplate: data.whatsappQueuePositionTemplate?.trim() || DEFAULT_QUEUE_POSITION_TEMPLATE,
+    nextTemplate: data.whatsappQueueNextTemplate?.trim() || DEFAULT_QUEUE_NEXT_TEMPLATE,
+    calledTemplate: data.whatsappQueueCalledTemplate?.trim() || DEFAULT_QUEUE_CALLED_TEMPLATE,
+  }
+}
+
+/** Texto padrão enviado de novo e null no servidor contam como o mesmo valor. */
+function queueTemplateIgnored(sent: string, stored: string | null | undefined, fallback: string) {
+  const sentValue = sent.trim() || null
+  const storedValue = stored?.trim() || null
+  if (storedValue === sentValue) return false
+  return !(storedValue === null && sentValue === fallback)
+}
 
 function parseWinbackDays(value: string) {
   const parsed = Math.round(Number(value))
@@ -467,6 +488,8 @@ export default function AdminMarketingTab({
     })
   }, [salon, salonSlug])
 
+  const queuePlanLimited = ['FREE', 'BASIC'].includes((salon?.tenant?.level || '').toUpperCase())
+
   const selectedGroup = useMemo(
     () => groups.find((g) => g.id === selectedGroupId) ?? null,
     [groups, selectedGroupId]
@@ -512,9 +535,10 @@ export default function AdminMarketingTab({
       setAutoCancelSalonEnabled(data.autoMsgCancelSalonEnabled !== false)
       setAutoCancelClientEnabled(data.autoMsgCancelClientEnabled !== false)
       setAutoRescheduleEnabled(data.autoMsgRescheduleEnabled !== false)
-      setAutoQueuePositionEnabled(data.autoMsgQueuePositionEnabled === true)
-      setAutoQueueNextEnabled(data.autoMsgQueueNextEnabled === true)
-      setAutoQueueCalledEnabled(data.autoMsgQueueCalledEnabled === true)
+      const queueAutomation = readQueueAutomation(data)
+      setAutoQueuePositionEnabled(queueAutomation.positionOn)
+      setAutoQueueNextEnabled(queueAutomation.nextOn)
+      setAutoQueueCalledEnabled(queueAutomation.calledOn)
       const loadedTemplate = data.whatsappTemplate || DEFAULT_TEMPLATE
       // Templates antigos de fila → troca pelo texto padrão da agenda
       setTemplate(
@@ -531,9 +555,9 @@ export default function AdminMarketingTab({
       setPaymentConfirmedTemplate(
         data.whatsappPaymentConfirmedTemplate?.trim() || DEFAULT_PAYMENT_CONFIRMED_TEMPLATE,
       )
-      setQueuePositionTemplate(data.whatsappQueuePositionTemplate?.trim() || DEFAULT_QUEUE_POSITION_TEMPLATE)
-      setQueueNextTemplate(data.whatsappQueueNextTemplate?.trim() || DEFAULT_QUEUE_NEXT_TEMPLATE)
-      setQueueCalledTemplate(data.whatsappQueueCalledTemplate?.trim() || DEFAULT_QUEUE_CALLED_TEMPLATE)
+      setQueuePositionTemplate(queueAutomation.positionTemplate)
+      setQueueNextTemplate(queueAutomation.nextTemplate)
+      setQueueCalledTemplate(queueAutomation.calledTemplate)
       setGatewayUrl(data.whatsappGatewayUrl || '')
       setGatewayToken(data.whatsappGatewayToken || '')
       setEvolutionInstance(data.whatsappEvolutionInstance || '')
@@ -713,10 +737,32 @@ export default function AdminMarketingTab({
       setEvoPhone(updated.phone || evoPhone)
       setEvolutionInstance(updated.whatsappEvolutionInstance || '')
       setGatewayUrl(updated.whatsappGatewayUrl || gatewayUrl)
-      setSuccess(
+      const queueSaved = readQueueAutomation(updated)
+      setAutoQueuePositionEnabled(queueSaved.positionOn)
+      setAutoQueueNextEnabled(queueSaved.nextOn)
+      setAutoQueueCalledEnabled(queueSaved.calledOn)
+      setQueuePositionTemplate(queueSaved.positionTemplate)
+      setQueueNextTemplate(queueSaved.nextTemplate)
+      setQueueCalledTemplate(queueSaved.calledTemplate)
+      const queueIgnored =
+        autoQueuePositionEnabled !== queueSaved.positionOn ||
+        autoQueueNextEnabled !== queueSaved.nextOn ||
+        autoQueueCalledEnabled !== queueSaved.calledOn ||
+        queueTemplateIgnored(
+          queuePositionTemplate,
+          updated.whatsappQueuePositionTemplate,
+          DEFAULT_QUEUE_POSITION_TEMPLATE,
+        ) ||
+        queueTemplateIgnored(queueNextTemplate, updated.whatsappQueueNextTemplate, DEFAULT_QUEUE_NEXT_TEMPLATE) ||
+        queueTemplateIgnored(queueCalledTemplate, updated.whatsappQueueCalledTemplate, DEFAULT_QUEUE_CALLED_TEMPLATE)
+      const baseSuccess =
         crmPanel === 'webhook'
           ? `Webhook salvo${updated.whatsappEvolutionInstance ? ` (instance: ${updated.whatsappEvolutionInstance})` : ''}.`
-          : 'Configurações de Marketing salvas.',
+          : 'Configurações de Marketing salvas.'
+      setSuccess(
+        queueIgnored
+          ? `${baseSuccess} Os avisos da fila não foram gravados neste salvar (o servidor manteve os valores anteriores). Nos planos Free e Basic isso é esperado.`
+          : baseSuccess,
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao salvar.')
@@ -1353,9 +1399,21 @@ export default function AdminMarketingTab({
           </h4>
           <p className={`mb-3 text-[11px] leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
             Disparadas pelo webhook do CRM quando a fila muda (chamar, pular, sair, reordenar). Se o avanço
-            tornar o cliente o <strong>próximo</strong>, vale só a mensagem de próximo — não envia também a de
-            posição.
+            tornar o cliente o <strong>próximo</strong>, vale só a mensagem de próximo — a de posição genérica
+            não sai junto.
           </p>
+          {queuePlanLimited ? (
+            <p
+              className={`mb-3 rounded-xl border px-3 py-2 text-xs ${
+                lightMode
+                  ? 'border-slate-200 bg-white text-slate-600'
+                  : 'border-slate-600 bg-[#0f1a2a] text-slate-300'
+              }`}
+            >
+              Plano {salon?.tenant?.level}: estes interruptores e textos ficam visíveis, mas o salvar não
+              grava a automação da fila. A persistência vale nos planos Pro e Enterprise.
+            </p>
+          ) : null}
           {!evoStatus?.connected ? (
             <p
               className={`mb-4 rounded-xl border px-3 py-2 text-xs ${
@@ -1417,7 +1475,7 @@ export default function AdminMarketingTab({
               value={queueCalledTemplate}
               onChange={setQueueCalledTemplate}
               defaultValue={DEFAULT_QUEUE_CALLED_TEMPLATE}
-              tokens={QUEUE_TOKENS.filter(([token]) => token !== '{posicao}' && token !== '{linkFila}')}
+              tokens={QUEUE_TOKENS}
               previewName={salon?.name || 'Barbearia'}
               enabled={autoQueueCalledEnabled}
               onEnabledChange={setAutoQueueCalledEnabled}

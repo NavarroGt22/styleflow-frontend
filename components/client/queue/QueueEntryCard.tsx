@@ -15,13 +15,18 @@ export function QueueEntryCard({ entry, index, brandColor }: Props) {
   })
   const isMe = entry.isCurrentUser
   const isNext = index === 0
+  const place = index >= 0 ? index + 1 : null
   const statusCopy = isMe
     ? isNext
       ? 'Você é o próximo — aguarde a chamada'
-      : `Você é o Nº ${index + 1} na espera`
+      : place
+        ? `Você é o Nº ${place} na espera`
+        : 'Você está na espera'
     : isNext
       ? 'Próximo — aguardando chamada'
-      : `Nº ${index + 1} na espera`
+      : place
+        ? `Nº ${place} na espera`
+        : 'Na espera'
 
   return (
     <div

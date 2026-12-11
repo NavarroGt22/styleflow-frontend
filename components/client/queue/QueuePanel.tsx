@@ -25,7 +25,10 @@ export function QueuePanel({
   onLeave,
 }: Props) {
   const inProgressEntry = queue.entries.find((e) => e.status === 'IN_PROGRESS')
-  const waitingEntries = queue.entries.filter((e) => e.status === 'WAITING')
+  const waitingEntries = queue.entries
+    .filter((e) => e.status === 'WAITING')
+    .slice()
+    .sort((a, b) => a.position - b.position)
   const userEntry = currentUser
     ? queue.entries.find(
         (e) => e.isCurrentUser && ['IN_PROGRESS', 'WAITING'].includes(e.status),
@@ -83,14 +86,18 @@ export function QueuePanel({
                     ? 'Sua vez — apresente-se / em atendimento'
                     : userWaitingIndex === 0
                       ? 'Você é o próximo — aguarde a chamada'
-                      : `Você é o Nº ${userWaitingIndex + 1} na espera`
+                      : userWaitingIndex > 0
+                        ? `Você é o Nº ${userWaitingIndex + 1} na espera`
+                        : 'Você está na espera'
                 }
               >
                 {userEntry.status === 'IN_PROGRESS'
                   ? 'Sua vez — apresente-se'
                   : userWaitingIndex === 0
                     ? 'Próximo — aguarde'
-                    : `Nº ${userWaitingIndex + 1} na espera`}
+                    : userWaitingIndex > 0
+                      ? `Nº ${userWaitingIndex + 1} na espera`
+                      : 'Na espera'}
               </span>
               <button
                 type="button"

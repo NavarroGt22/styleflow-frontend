@@ -2,32 +2,17 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, QrCode, RefreshCw, Smartphone, Wifi, WifiOff } from 'lucide-react'
-import { authFetch } from '@/lib/api'
 import {
   connectMyEvolutionWhatsApp,
   disconnectMyEvolutionWhatsApp,
   fetchMyEvolutionWhatsAppStatus,
+  fetchMyWhatsApp,
   testMyWhatsApp,
+  updateMyWhatsApp,
   type EvolutionWhatsAppStatus,
 } from '@/lib/admin/api'
-import type { AdminTabProps } from '@/lib/admin/types'
+import type { AdminTabProps, ProfessionalWhatsAppMine } from '@/lib/admin/types'
 import { AdminButton, AdminLoading } from '../ui/AdminUi'
-
-type WhatsAppMine = {
-  source: 'HERDAR_SALAO' | 'PROPRIO'
-  whatsappNumber: string | null
-  evolutionInstance: string | null
-  templates: Record<string, string | null>
-  flags: Record<string, boolean | null>
-  salon: {
-    whatsappEvolutionInstance: string | null
-    whatsappGatewayUrl: string | null
-  }
-  effective: { source: string; instance: string } | null
-  resolveError: string | null
-  evolutionConfigured?: boolean
-  connected: boolean
-}
 
 function digitsPhone(value: string | null | undefined) {
   const digits = (value || '').replace(/\D/g, '')
@@ -111,7 +96,7 @@ export default function AdminMyWhatsAppTab({
   const [testing, setTesting] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
-  const [data, setData] = useState<WhatsAppMine | null>(null)
+  const [data, setData] = useState<ProfessionalWhatsAppMine | null>(null)
   const [source, setSource] = useState<'HERDAR_SALAO' | 'PROPRIO'>('HERDAR_SALAO')
   const [whatsappNumber, setWhatsappNumber] = useState('')
   const [evolutionInstance, setEvolutionInstance] = useState('')
@@ -190,23 +175,8 @@ export default function AdminMyWhatsAppTab({
     setLoading(true)
     setError('')
     try {
-      const res = await authFetch('/professionals/me/whatsapp')
-      const json = (await res.json().catch(() => ({}))) as WhatsAppMine & { error?: string }
+      const json = await fetchMyWhatsApp()
       if (requestId !== loadRequestId.current) return
-      if (!res.ok) {
-        const apiMsg = json.error || (json as { message?: string }).message
-        if (res.status === 401) {
-          throw new Error('Sessão expirada. Faça login de novo.')
-        }
-        if (res.status === 404) {
-          throw new Error(
-            apiMsg && apiMsg !== 'Not Found'
-              ? apiMsg
-              : 'Rota WhatsApp não encontrada na API (404). Em produção, atualize a Contabo (api.meucorteja.com) e faça login de novo.',
-          )
-        }
-        throw new Error(apiMsg || `Falha ao carregar WhatsApp (${res.status}).`)
-      }
       setData(json)
       setSource(json.source)
       setWhatsappNumber(json.whatsappNumber || '')
@@ -249,7 +219,19 @@ export default function AdminMyWhatsAppTab({
       }
     } catch (err) {
       if (requestId !== loadRequestId.current) return
-      setError(err instanceof Error ? err.message : 'Erro ao carregar.')
+      const status = err instanceof Error ? (err as Error & { status?: number }).status : undefined
+      const raw = err instanceof Error ? err.message : ''
+      if (status === 401) {
+        setError('Sessão expirada. Faça login de novo.')
+      } else if (status === 404) {
+        setError(
+          raw && raw !== 'Not Found'
+            ? raw
+            : 'Rota WhatsApp não encontrada na API (404). Em produção, atualize a Contabo (api.meucorteja.com) e faça login de novo.',
+        )
+      } else {
+        setError(raw || 'Erro ao carregar.')
+      }
     } finally {
       if (requestId === loadRequestId.current) setLoading(false)
     }
@@ -281,18 +263,13 @@ export default function AdminMyWhatsAppTab({
     setError('')
     setSuccess('')
     try {
-      const res = await authFetch('/professionals/me/whatsapp', {
-        method: 'PUT',
-        body: JSON.stringify({
-          source,
-          whatsappNumber: whatsappNumber.trim() || null,
-          evolutionInstance: evolutionInstance.trim() || null,
-          whatsappBookingTemplate: bookingTemplate.trim() || null,
-          ...queueOverridePayload(),
-        }),
+      await updateMyWhatsApp({
+        source,
+        whatsappNumber: whatsappNumber.trim() || null,
+        evolutionInstance: evolutionInstance.trim() || null,
+        whatsappBookingTemplate: bookingTemplate.trim() || null,
+        ...queueOverridePayload(),
       })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.error || 'Falha ao salvar.')
       setSuccess('Preferências salvas.')
       await load()
     } catch (err) {
@@ -377,6 +354,17 @@ export default function AdminMyWhatsAppTab({
       </div>
     )
   }
+
+  const queueAutomationOffline =
+    data.evolutionConfigured === false
+      ? 'Servidor sem Evolution.'
+      : data.resolveError
+        ? 'Remetente do WhatsApp indisponível.'
+        : source === 'PROPRIO' && evoStatus?.connected !== true
+          ? 'Instance própria sem conexão.'
+          : source !== 'PROPRIO' && !data.salon.whatsappEvolutionInstance
+            ? 'Falta a instance Evolution do salão.'
+            : ''
 
   return (
     <div className="space-y-4">
@@ -682,10 +670,11 @@ export default function AdminMyWhatsAppTab({
             Avisos automáticos da fila
           </p>
           <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-            Override opcional do CRM do salão. Vazio / “Herdar” usa a config do estabelecimento. Se o
-            avanço tornar o cliente o próximo, vale só a mensagem de próximo.
+            Override opcional do CRM do salão. “Herdar” segue o estabelecimento: se o salão estiver
+            desligado, continua desligado até o dono ligar. Ligada ou desligada aqui vale só para o seu
+            perfil. Se o avanço tornar o cliente o próximo, vale só a mensagem de próximo.
           </p>
-          {source === 'PROPRIO' && !evoStatus?.connected ? (
+          {queueAutomationOffline ? (
             <p
               className={`mt-2 rounded-xl border px-3 py-2 text-xs ${
                 lightMode
@@ -693,7 +682,13 @@ export default function AdminMyWhatsAppTab({
                   : 'border-amber-900/40 bg-amber-950/20 text-amber-100'
               }`}
             >
-              Instance própria sem conexão: automação da fila não está operacional neste remetente.
+              {queueAutomationOffline} Os interruptores continuam visíveis, mas a automação não está
+              operacional.
+            </p>
+          ) : source !== 'PROPRIO' ? (
+            <p className={`mt-2 text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+              O envio usa a conexão do salão. Se ela estiver desconectada, o aviso não sai — a fila em si
+              continua.
             </p>
           ) : null}
         </div>
@@ -744,13 +739,15 @@ export default function AdminMyWhatsAppTab({
             <textarea
               className={`min-h-[72px] ${inputClass}`}
               value={template}
+              maxLength={1000}
               onChange={(e) => setTemplate(e.target.value)}
               placeholder={placeholder}
             />
           </div>
         ))}
         <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-          Variáveis: {'{cliente}'} {'{barbeiro}'} {'{estabelecimento}'} {'{posicao}'} {'{linkFila}'}
+          Variáveis: {'{cliente}'} {'{barbeiro}'} {'{profissional}'} {'{estabelecimento}'} {'{posicao}'}{' '}
+          {'{linkFila}'} {'{link}'}
         </p>
       </div>
 
@@ -789,18 +786,13 @@ export default function AdminMyWhatsAppTab({
               setError('')
               setSuccess('')
               try {
-                const saveRes = await authFetch('/professionals/me/whatsapp', {
-                  method: 'PUT',
-                  body: JSON.stringify({
-                    source,
-                    whatsappNumber: whatsappNumber.trim() || null,
-                    evolutionInstance: evolutionInstance.trim() || null,
-                    whatsappBookingTemplate: bookingTemplate.trim() || null,
-                    ...queueOverridePayload(),
-                  }),
+                await updateMyWhatsApp({
+                  source,
+                  whatsappNumber: whatsappNumber.trim() || null,
+                  evolutionInstance: evolutionInstance.trim() || null,
+                  whatsappBookingTemplate: bookingTemplate.trim() || null,
+                  ...queueOverridePayload(),
                 })
-                const saveJson = await saveRes.json().catch(() => ({}))
-                if (!saveRes.ok) throw new Error(saveJson.error || 'Falha ao salvar antes do teste.')
                 const result = await testMyWhatsApp(digits)
                 setSuccess(
                   `Teste enviado${result.instance ? ` via ${result.instance}` : ''}. Verifique o WhatsApp.`,
