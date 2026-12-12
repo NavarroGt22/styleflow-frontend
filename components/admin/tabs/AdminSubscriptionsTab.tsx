@@ -1,7 +1,7 @@
 'use client'
 
-import { FormEvent, useEffect, useState } from 'react'
-import { CheckCircle2, Minus, Plus, XCircle } from 'lucide-react'
+import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, CheckCircle2, Minus, Plus, XCircle } from 'lucide-react'
 import { AdminButton, AdminError, AdminLoading, AdminModal, inputClass, labelClass } from '../ui/AdminUi'
 import { useConfirm } from '../ui/useConfirm'
 import type { AdminTabProps } from '@/lib/admin/types'
@@ -64,6 +64,7 @@ type Plan = {
 }
 type Subscriber = {
   id: string
+  planId?: string
   status: string
   name: string
   price: number
@@ -71,9 +72,12 @@ type Subscriber = {
   phone?: string | null
   cancelRenewalAt?: string | null
   paymentStatus?: string | null
+  cycleOpen?: boolean
   cycleEndsAt?: string | null
   benefits: Benefit[]
 }
+
+type SubscriberStatusFilter = 'ALL' | 'ACTIVE' | 'EXPIRED' | 'CANCELED' | 'PENDING_PAYMENT'
 
 function benefitLabel(benefit: Pick<Benefit, 'serviceId' | 'serviceName' | 'kind'>) {
   if (benefit.serviceId === COMPANION_SERVICE_ID || benefit.kind === 'COMPANION') return 'Acompanhamento'
@@ -84,6 +88,35 @@ function paceLabel(pace?: string | null) {
   return pace === 'ONCE_PER_WEEK'
     ? 'No máximo 1 corte coberto por semana'
     : 'Qualquer dia coberto até acabar o mês'
+}
+
+const BRAND = 'var(--brand, #d5a85c)'
+
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000
+
+function subscriberAttention(subscriber: Subscriber): string[] {
+  const issues: string[] = []
+  const status = String(subscriber.status || '').toUpperCase()
+  if (status && status !== 'ACTIVE') issues.push(`Status: ${subscriber.status}`)
+  const pay = String(subscriber.paymentStatus || '').toUpperCase()
+  if (pay && !['PAID', 'CONFIRMED', 'ACTIVE', 'OK', 'APPROVED'].includes(pay)) {
+    issues.push(`Pagamento: ${subscriber.paymentStatus}`)
+  }
+  if (subscriber.cancelRenewalAt) issues.push('Renovação cancelada')
+  if (subscriber.cycleOpen === false) issues.push('Sem ciclo aberto')
+  if (subscriber.cycleEndsAt) {
+    const end = new Date(subscriber.cycleEndsAt).getTime()
+    if (Number.isFinite(end)) {
+      const left = end - Date.now()
+      if (left < 0) issues.push('Ciclo vencido')
+      else if (left <= THREE_DAYS_MS) issues.push('Ciclo acaba em breve')
+    }
+  }
+  const exhausted = subscriber.benefits.some(
+    (b) => (Number(b.granted) || 0) > 0 && (Number(b.available) || 0) <= 0 && (Number(b.reserved) || 0) <= 0,
+  )
+  if (exhausted) issues.push('Saldo esgotado')
+  return issues
 }
 
 const emptyForm = {
@@ -123,14 +156,93 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
   const [adjustReason, setAdjustReason] = useState('')
   const [adjustSaving, setAdjustSaving] = useState(false)
   const [adjustError, setAdjustError] = useState('')
+  const [subscriberQuery, setSubscriberQuery] = useState('')
+  const [subscriberSearch, setSubscriberSearch] = useState('')
+  const [subscriberStatus, setSubscriberStatus] = useState<SubscriberStatusFilter>('ALL')
+  const [subscriberPlanId, setSubscriberPlanId] = useState('')
+  const [subscriberFilter, setSubscriberFilter] = useState<'all' | 'attention'>('all')
+  const [selectedSubscriberId, setSelectedSubscriberId] = useState<string | null>(null)
 
-  async function load() {
+  const activePlans = useMemo(
+    () => plans.filter((plan) => plan.availability === 'AVAILABLE').length,
+    [plans],
+  )
+  const attentionRows = useMemo(
+    () =>
+      subscribers
+        .map((row) => ({ row, issues: subscriberAttention(row) }))
+        .filter((item) => item.issues.length > 0),
+    [subscribers],
+  )
+  const filteredSubscribers = useMemo(() => {
+    return subscribers
+      .map((row) => ({ row, issues: subscriberAttention(row) }))
+      .filter(({ issues }) => {
+        if (subscriberFilter === 'attention' && issues.length === 0) return false
+        return true
+      })
+      .sort((a, b) => b.issues.length - a.issues.length)
+  }, [subscribers, subscriberFilter])
+
+  const selectedSubscriber = useMemo(() => {
+    if (!filteredSubscribers.length) return null
+    return (
+      filteredSubscribers.find((item) => item.row.id === selectedSubscriberId) ||
+      filteredSubscribers[0]
+    )
+  }, [filteredSubscribers, selectedSubscriberId])
+
+  useEffect(() => {
+    if (!filteredSubscribers.length) {
+      setSelectedSubscriberId(null)
+      return
+    }
+    if (!selectedSubscriberId || !filteredSubscribers.some((item) => item.row.id === selectedSubscriberId)) {
+      setSelectedSubscriberId(filteredSubscribers[0].row.id)
+    }
+  }, [filteredSubscribers, selectedSubscriberId])
+
+  const draftIncluded = useMemo(
+    () => services.filter((service) => !form.blockedServiceIds.includes(service.id)),
+    [services, form.blockedServiceIds],
+  )
+  const draftCuts = useMemo(
+    () =>
+      draftIncluded.reduce(
+        (sum, service) => sum + Math.max(1, Number(form.quantities[service.id] || '1') || 1),
+        0,
+      ),
+    [draftIncluded, form.quantities],
+  )
+  const draftDaysLabel = useMemo(
+    () =>
+      form.coveredWeekdays
+        .slice()
+        .sort((a, b) => (a === 0 ? 7 : a) - (b === 0 ? 7 : b))
+        .map((day) => WEEKDAYS.find((item) => item.value === day)?.label)
+        .filter(Boolean)
+        .join(', ') || '—',
+    [form.coveredWeekdays],
+  )
+
+  async function load(filters?: {
+    status?: SubscriberStatusFilter
+    planId?: string
+    q?: string
+  }) {
     if (!salonId) return
+    const status = filters?.status ?? subscriberStatus
+    const planId = filters?.planId ?? subscriberPlanId
+    const q = filters?.q ?? subscriberSearch
     setLoading(true)
     setError('')
     try {
+      const params = new URLSearchParams()
+      params.set('status', status)
+      if (planId) params.set('planId', planId)
+      if (q.trim()) params.set('q', q.trim())
       const [manageRes, serviceRows, professionalRows] = await Promise.all([
-        authFetch(`/subscriptions/salon/${salonId}/manage`),
+        authFetch(`/subscriptions/salon/${salonId}/manage?${params.toString()}`),
         fetchServices(salonId),
         fetchProfessionals(salonId),
       ])
@@ -155,7 +267,19 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
 
   useEffect(() => {
     load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [salonId])
+
+  useEffect(() => {
+    if (!salonId || view !== 'assinantes') return
+    load({ status: subscriberStatus, planId: subscriberPlanId, q: subscriberSearch })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subscriberStatus, subscriberPlanId, subscriberSearch, view])
+
+  function handleSubscriberSearch(event: FormEvent) {
+    event.preventDefault()
+    setSubscriberSearch(subscriberQuery.trim())
+  }
 
   function toggleDay(day: number) {
     setForm((current) => ({
@@ -383,6 +507,11 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
 
   if (loading) return <AdminLoading lightMode={lightMode} />
 
+  const chipIdle = lightMode
+    ? 'border-slate-200 bg-white text-slate-600'
+    : 'border-slate-600 bg-slate-900/40 text-slate-300'
+  const card = lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'
+
   return (
     <div className="space-y-4">
       <div>
@@ -394,9 +523,72 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
       {error ? <AdminError message={error} /> : null}
       {success ? <p className="text-sm font-semibold text-emerald-500">{success}</p> : null}
 
-      <div className="flex gap-2">
-        <button type="button" onClick={() => setView('planos')} className={`rounded-xl px-3 py-2 text-sm font-semibold ${view === 'planos' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'}`}>Planos</button>
-        <button type="button" onClick={() => setView('assinantes')} className={`rounded-xl px-3 py-2 text-sm font-semibold ${view === 'assinantes' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'}`}>Assinantes</button>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          ['Planos ativos', String(activePlans)],
+          ['Assinantes', String(subscribers.length)],
+          ['Precisam atenção', String(attentionRows.length)],
+          ['Planos no total', String(plans.length)],
+        ].map(([label, value]) => (
+          <div key={label} className={`rounded-2xl border p-3 shadow-sm ${card}`}>
+            <p className={`text-[10px] font-bold uppercase tracking-wide ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+              {label}
+            </p>
+            <p className={`mt-1 text-2xl font-bold tabular-nums ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+              {value}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      {attentionRows.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => {
+            setView('assinantes')
+            setSubscriberFilter('attention')
+          }}
+          className={`flex w-full items-start gap-2 rounded-2xl border px-3 py-2.5 text-left text-sm ${
+            lightMode
+              ? 'border-amber-200 bg-amber-50 text-amber-900'
+              : 'border-amber-500/40 bg-amber-500/10 text-amber-100'
+          }`}
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span>
+            <strong>{attentionRows.length}</strong>{' '}
+            {attentionRows.length === 1 ? 'assinante precisa' : 'assinantes precisam'} de atenção
+            (pagamento, ciclo, saldo ou renovação). Toque para filtrar.
+          </span>
+        </button>
+      ) : null}
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setView('planos')}
+          className={`rounded-xl border px-3 py-2 text-sm font-semibold ${
+            view === 'planos' ? 'border-transparent text-slate-900' : chipIdle
+          }`}
+          style={view === 'planos' ? { backgroundColor: BRAND } : undefined}
+        >
+          Planos
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('assinantes')}
+          className={`rounded-xl border px-3 py-2 text-sm font-semibold ${
+            view === 'assinantes' ? 'border-transparent text-slate-900' : chipIdle
+          }`}
+          style={view === 'assinantes' ? { backgroundColor: BRAND } : undefined}
+        >
+          Assinantes
+          {attentionRows.length > 0 ? (
+            <span className="ml-1.5 rounded-full bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-bold text-slate-900">
+              {attentionRows.length}
+            </span>
+          ) : null}
+        </button>
       </div>
 
       <label className={`flex items-center gap-2 text-sm ${lightMode ? 'text-slate-700' : 'text-slate-300'}`}>
@@ -405,8 +597,8 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
       </label>
 
       {view === 'planos' ? (
-        <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
-          <form onSubmit={handleSave} className={`space-y-3 rounded-2xl border p-4 ${lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'}`}>
+        <div className="grid gap-4 md:grid-cols-2 md:items-start">
+          <form onSubmit={handleSave} className={`space-y-3 rounded-2xl border p-4 ${card}`}>
             <p className={labelClass(lightMode)}>{editingId ? 'Editar plano' : 'Novo plano'}</p>
             <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nome" className={inputClass(lightMode)} />
             <textarea
@@ -456,7 +648,8 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                         : '0',
                     }))
                   }}
-                  className="size-4 accent-indigo-600"
+                  className="size-4"
+                  style={{ accentColor: 'var(--brand, #d5a85c)' }}
                 />
               </label>
               {form.allowsCompanionCuts ? (
@@ -504,11 +697,22 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
               <p className={labelClass(lightMode)}>Dias cobertos</p>
               <p className={`mb-2 text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>Fora desses dias o cliente paga o valor normal do serviço. Ex.: só de segunda a quinta.</p>
               <div className="flex flex-wrap gap-2">
-                {WEEKDAYS.map((day) => (
-                  <button key={day.value} type="button" onClick={() => toggleDay(day.value)} className={`rounded-lg px-2 py-1 text-xs font-bold ${form.coveredWeekdays.includes(day.value) ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'}`}>
-                    {day.label}
-                  </button>
-                ))}
+                {WEEKDAYS.map((day) => {
+                  const on = form.coveredWeekdays.includes(day.value)
+                  return (
+                    <button
+                      key={day.value}
+                      type="button"
+                      onClick={() => toggleDay(day.value)}
+                      className={`rounded-lg border px-2 py-1 text-xs font-bold ${
+                        on ? 'border-transparent text-slate-900' : chipIdle
+                      }`}
+                      style={on ? { backgroundColor: BRAND } : undefined}
+                    >
+                      {day.label}
+                    </button>
+                  )
+                })}
               </div>
             </div>
             <div>
@@ -591,146 +795,435 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
               ) : null}
             </div>
           </form>
-          <div className="space-y-3">
-            {plans.length === 0 ? <p className="text-sm text-slate-400">Nenhum plano ainda.</p> : plans.map((plan) => (
-              <article key={plan.id} className={`rounded-2xl border p-4 ${lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'}`}>
-                <div className="flex flex-col gap-3">
-                  <div className="min-w-0">
-                    <p className={`truncate font-bold leading-snug ${lightMode ? 'text-slate-900' : 'text-white'}`}>{plan.name}</p>
-                    <p className="mt-0.5 text-sm text-slate-400">R$ {Number(plan.price).toFixed(2)} / mês</p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => startEdit(plan)}
-                      className={`inline-flex min-h-9 items-center rounded-full border px-3 py-1.5 text-[10px] font-bold uppercase ${
-                        lightMode ? 'border-slate-200 text-slate-700' : 'border-slate-600 text-slate-200'
-                      }`}
-                    >
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => togglePlan(plan)}
-                      title={plan.availability === 'AVAILABLE' ? 'Clique para indisponibilizar novas contratações' : 'Clique para disponibilizar'}
-                      aria-label={
-                        plan.availability === 'AVAILABLE'
-                          ? 'Desativar plano para novas contratações'
-                          : 'Ativar plano para novas contratações'
-                      }
-                      className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[10px] font-bold uppercase transition active:scale-95 ${
-                        plan.availability === 'AVAILABLE'
-                          ? lightMode
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                            : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
-                          : lightMode
-                            ? 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
-                            : 'border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20'
-                      }`}
-                    >
-                      {plan.availability === 'AVAILABLE' ? <CheckCircle2 className="size-3.5 shrink-0" /> : <XCircle className="size-3.5 shrink-0" />}
-                      {plan.availability === 'AVAILABLE' ? 'Ativo' : 'Inativo'}
-                    </button>
-                  </div>
+          <aside className="space-y-3 md:sticky md:top-4 md:max-h-[calc(100vh-6rem)] md:overflow-y-auto">
+            <div className={`rounded-2xl border p-4 ${card}`}>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <p className={`text-xs font-bold uppercase tracking-wide ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                  Planos criados
+                </p>
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-bold text-slate-900"
+                  style={{ backgroundColor: BRAND }}
+                >
+                  {plans.length}
+                </span>
+              </div>
+              {plans.length === 0 ? (
+                <p className={`text-sm ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                  Nenhum plano ainda. Crie à esquerda — ele aparece aqui.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {plans.map((plan) => {
+                    const active = plan.availability === 'AVAILABLE'
+                    return (
+                      <article
+                        key={plan.id}
+                        className={`rounded-xl border p-3 ${
+                          lightMode ? 'border-slate-100 bg-slate-50' : 'border-slate-600 bg-slate-900/40'
+                        } ${
+                          editingId === plan.id
+                            ? 'ring-2 ring-[color-mix(in_srgb,var(--brand,#d5a85c)_55%,transparent)]'
+                            : ''
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className={`truncate text-sm font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+                              {plan.name}
+                            </p>
+                            <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                              R$ {Number(plan.price).toFixed(2)} / mês · {plan.items.length}{' '}
+                              {plan.items.length === 1 ? 'serviço' : 'serviços'}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
+                              active
+                                ? lightMode
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-emerald-500/15 text-emerald-300'
+                                : lightMode
+                                  ? 'bg-rose-100 text-rose-600'
+                                  : 'bg-rose-500/15 text-rose-300'
+                            }`}
+                          >
+                            {active ? 'Ativo' : 'Inativo'}
+                          </span>
+                        </div>
+                        <p className={`mt-1.5 line-clamp-2 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                          {plan.items.map((item) => `${item.quantity}x ${item.service?.name || 'serviço'}`).join(' · ') ||
+                            'Sem serviços'}
+                        </p>
+                        <p className={`mt-1 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                          {plan.coveredWeekdays
+                            .map((day) => WEEKDAYS.find((item) => item.value === day)?.label)
+                            .filter(Boolean)
+                            .join(', ')}
+                          {plan.allowsCompanionCuts
+                            ? ` · Acomp. ${plan.companionCutsPerCycle ?? 0}x`
+                            : ''}
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(plan)}
+                            className={`inline-flex h-8 items-center rounded-lg border px-2.5 text-[10px] font-bold uppercase ${
+                              lightMode ? 'border-slate-200 text-slate-700' : 'border-slate-600 text-slate-200'
+                            }`}
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => togglePlan(plan)}
+                            title={
+                              active
+                                ? 'Indisponibilizar novas contratações'
+                                : 'Disponibilizar para novas contratações'
+                            }
+                            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[10px] font-bold uppercase ${
+                              active
+                                ? lightMode
+                                  ? 'border-emerald-200 text-emerald-700'
+                                  : 'border-emerald-500/40 text-emerald-300'
+                                : lightMode
+                                  ? 'border-rose-200 text-rose-600'
+                                  : 'border-rose-500/40 text-rose-300'
+                            }`}
+                          >
+                            {active ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
+                            {active ? 'Ativo' : 'Inativo'}
+                          </button>
+                        </div>
+                      </article>
+                    )
+                  })}
                 </div>
-                <p className="mt-2 text-xs text-slate-400">
-                  {plan.items.map((item) => `${item.quantity}x ${item.service?.name || 'serviço'}`).join(' · ')}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Dias: {plan.coveredWeekdays.map((day) => WEEKDAYS.find((item) => item.value === day)?.label).filter(Boolean).join(', ')}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Uso: {paceLabel(plan.usagePace)}
-                  {plan.allowsCompanionCuts
-                    ? ` · Acompanhamento: ${plan.companionCutsPerCycle ?? 0}x`
-                    : ' · Sem acompanhamento'}
-                </p>
-                {(plan.blockedServiceIds || []).length > 0 ? (
-                  <p className="mt-1 text-xs text-rose-300">
-                    Indisponível para assinantes: {(plan.blockedServiceIds || []).map((id) => services.find((service) => service.id === id)?.name || 'serviço').join(', ')}
-                  </p>
-                ) : null}
-              </article>
-            ))}
-          </div>
+              )}
+            </div>
+
+            <div className={`rounded-2xl border p-4 ${card}`}>
+              <p className={`text-[10px] font-bold uppercase tracking-wide ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                Resumo do plano {editingId ? '(editando)' : '(rascunho)'}
+              </p>
+              <p className={`mt-1 text-sm font-semibold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+                {form.name.trim() || 'Sem nome ainda'}
+              </p>
+              <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                <div className={`rounded-xl border p-2 ${lightMode ? 'border-slate-100' : 'border-slate-600'}`}>
+                  <p className={lightMode ? 'text-slate-500' : 'text-slate-400'}>Serviços</p>
+                  <p className="mt-0.5 font-bold">{draftIncluded.length}</p>
+                </div>
+                <div className={`rounded-xl border p-2 ${lightMode ? 'border-slate-100' : 'border-slate-600'}`}>
+                  <p className={lightMode ? 'text-slate-500' : 'text-slate-400'}>Cortes no ciclo</p>
+                  <p className="mt-0.5 font-bold">{draftCuts}</p>
+                </div>
+                <div className={`rounded-xl border p-2 ${lightMode ? 'border-slate-100' : 'border-slate-600'}`}>
+                  <p className={lightMode ? 'text-slate-500' : 'text-slate-400'}>Dias</p>
+                  <p className="mt-0.5 font-bold">{draftDaysLabel}</p>
+                </div>
+                <div className={`rounded-xl border p-2 ${lightMode ? 'border-slate-100' : 'border-slate-600'}`}>
+                  <p className={lightMode ? 'text-slate-500' : 'text-slate-400'}>Profissionais</p>
+                  <p className="mt-0.5 font-bold">{form.professionalIds.length}</p>
+                </div>
+              </div>
+              <p className={`mt-2 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                {paceLabel(form.usagePace)}
+                {form.allowsCompanionCuts
+                  ? ` · Acompanhamento ${Math.max(1, Number(form.companionCutsPerCycle) || 1)}x`
+                  : ' · Sem acompanhamento'}
+              </p>
+            </div>
+          </aside>
         </div>
       ) : (
         <div className="space-y-3">
-          {subscribers.length === 0 ? (
-            <p className="text-sm text-slate-400">Nenhum assinante ativo no momento.</p>
+          <form
+            onSubmit={handleSubscriberSearch}
+            className={`grid gap-2 rounded-2xl border p-3 sm:grid-cols-[1fr_auto] ${
+              lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'
+            }`}
+          >
+            <input
+              value={subscriberQuery}
+              onChange={(event) => setSubscriberQuery(event.target.value)}
+              placeholder="Buscar por nome ou telefone"
+              className={inputClass(lightMode)}
+            />
+            <AdminButton type="submit" variant="ghost">
+              Buscar
+            </AdminButton>
+            <select
+              value={subscriberStatus}
+              onChange={(event) => setSubscriberStatus(event.target.value as SubscriberStatusFilter)}
+              className={inputClass(lightMode)}
+            >
+              <option value="ALL">Todos os status</option>
+              <option value="ACTIVE">Ativos</option>
+              <option value="PENDING_PAYMENT">Pagamento pendente</option>
+              <option value="EXPIRED">Vencidos / expirados</option>
+              <option value="CANCELED">Cancelados</option>
+            </select>
+            <select
+              value={subscriberPlanId}
+              onChange={(event) => setSubscriberPlanId(event.target.value)}
+              className={inputClass(lightMode)}
+            >
+              <option value="">Todos os planos</option>
+              {plans.map((plan) => (
+                <option key={plan.id} value={plan.id}>
+                  {plan.name}
+                </option>
+              ))}
+            </select>
+          </form>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setSubscriberFilter('all')}
+              className={`rounded-lg border px-3 py-1.5 text-[11px] font-bold uppercase ${
+                subscriberFilter === 'all'
+                  ? 'border-transparent text-slate-900'
+                  : lightMode
+                    ? 'border-slate-200 text-slate-600'
+                    : 'border-slate-600 text-slate-300'
+              }`}
+              style={subscriberFilter === 'all' ? { backgroundColor: BRAND } : undefined}
+            >
+              Lista
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubscriberFilter('attention')}
+              className={`rounded-lg border px-3 py-1.5 text-[11px] font-bold uppercase ${
+                subscriberFilter === 'attention'
+                  ? 'border-transparent text-slate-900'
+                  : lightMode
+                    ? 'border-slate-200 text-slate-600'
+                    : 'border-slate-600 text-slate-300'
+              }`}
+              style={subscriberFilter === 'attention' ? { backgroundColor: BRAND } : undefined}
+            >
+              Precisam atenção ({attentionRows.length})
+            </button>
+          </div>
+
+          {filteredSubscribers.length === 0 ? (
+            <p className="text-sm text-slate-400">Nenhum assinante encontrado com esses filtros.</p>
           ) : (
-            <>
-              <p className={`text-[11px] leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                Lista da API (assinantes vigentes). <strong className={lightMode ? 'text-slate-700' : 'text-slate-200'}>Vencido</strong> = corte que perdeu a validade sem uso;{' '}
-                <strong className={lightMode ? 'text-slate-700' : 'text-slate-200'}>utilizado</strong> = corte já feito.
-              </p>
-              {subscribers.map((subscriber) => (
-            <article key={subscriber.id} className={`rounded-2xl border p-4 ${lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'}`}>
-              <p className={`font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>{subscriber.customer}</p>
-              <p className="text-sm text-slate-400">{subscriber.name} · {subscriber.status} · pagamento {subscriber.paymentStatus || '—'}</p>
-              <p className="mt-1 text-xs text-slate-500">
-                {subscriber.cycleEndsAt ? `Ciclo até ${new Date(subscriber.cycleEndsAt).toLocaleString('pt-BR')}` : 'Sem ciclo aberto'}
-                {subscriber.cancelRenewalAt ? ' · renovação cancelada' : ''}
-              </p>
-              <ul className="mt-3 space-y-2">
-                {subscriber.benefits.map((benefit) => {
-                  const label = benefitLabel(benefit)
-                  const isCompanion =
-                    benefit.serviceId === COMPANION_SERVICE_ID || benefit.kind === 'COMPANION'
-                  const displayLabel = isCompanion ? 'Acompanhamento' : label
+            <div className="grid gap-4 md:grid-cols-2 md:items-start">
+              <div className="space-y-2">
+                <p className={`text-[11px] leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                  Toque em um assinante para ver detalhes e ajustar saldo.
+                </p>
+                {filteredSubscribers.map(({ row: subscriber, issues }) => {
+                  const selected = selectedSubscriber?.row.id === subscriber.id
+                  const cycleOpen = subscriber.cycleOpen ?? Boolean(subscriber.cycleEndsAt)
                   return (
-                    <li
-                      key={benefit.serviceId}
-                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
-                        lightMode ? 'border-slate-200 text-slate-700' : 'border-slate-600 text-slate-200'
+                    <button
+                      key={subscriber.id}
+                      type="button"
+                      onClick={() => setSelectedSubscriberId(subscriber.id)}
+                      className={`w-full rounded-2xl border p-3 text-left transition ${card} ${
+                        selected
+                          ? 'ring-2 ring-[color-mix(in_srgb,var(--brand,#d5a85c)_55%,transparent)]'
+                          : issues.length
+                            ? lightMode
+                              ? 'border-amber-200'
+                              : 'border-amber-500/40'
+                            : ''
                       }`}
                     >
-                      <div className="min-w-0">
-                        <p className={`leading-relaxed ${lightMode ? 'text-slate-600' : 'text-slate-300'}`}>
-                          {benefitBalanceLine(benefit, displayLabel)}
-                        </p>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className={`truncate font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+                            {subscriber.customer}
+                          </p>
+                          <p className={`truncate text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                            {subscriber.name} · {subscriber.status}
+                          </p>
+                        </div>
+                        {issues.length > 0 ? (
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
+                              lightMode ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-200'
+                            }`}
+                          >
+                            Atenção
+                          </span>
+                        ) : null}
                       </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdjustError('')
-                            setAdjustReason('')
-                            setAdjustTarget({
-                              subscriberId: subscriber.id,
-                              serviceId: benefit.serviceId,
-                              label: displayLabel,
-                              delta: -1,
-                            })
-                          }}
-                          className="rounded-lg border border-rose-400/40 px-2.5 py-1.5 text-[11px] font-bold text-rose-400"
-                        >
-                          −1
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdjustError('')
-                            setAdjustReason('')
-                            setAdjustTarget({
-                              subscriberId: subscriber.id,
-                              serviceId: benefit.serviceId,
-                              label: displayLabel,
-                              delta: 1,
-                            })
-                          }}
-                          className="rounded-lg border border-emerald-400/40 px-2.5 py-1.5 text-[11px] font-bold text-emerald-400"
-                        >
-                          +1
-                        </button>
-                      </div>
-                    </li>
+                      <p className={`mt-1 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                        {cycleOpen && subscriber.cycleEndsAt
+                          ? `Ciclo até ${new Date(subscriber.cycleEndsAt).toLocaleDateString('pt-BR')}`
+                          : 'Sem ciclo aberto'}
+                        {subscriber.paymentStatus ? ` · pag. ${subscriber.paymentStatus}` : ''}
+                      </p>
+                    </button>
                   )
                 })}
-              </ul>
-            </article>
-              ))}
-            </>
+              </div>
+
+              <aside className={`rounded-2xl border p-4 md:sticky md:top-4 ${card}`}>
+                {selectedSubscriber ? (
+                  (() => {
+                    const { row: subscriber, issues } = selectedSubscriber
+                    const cycleOpen = subscriber.cycleOpen ?? Boolean(subscriber.cycleEndsAt)
+                    const granted = subscriber.benefits.reduce((s, b) => s + (Number(b.granted) || 0), 0)
+                    const used = subscriber.benefits.reduce((s, b) => s + (Number(b.consumed) || 0), 0)
+                    const pct = granted > 0 ? Math.min(100, Math.round((used / granted) * 100)) : 0
+                    return (
+                      <div className="space-y-4">
+                        <div>
+                          <p className={`text-[10px] font-bold uppercase tracking-wide ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                            Detalhes do assinante
+                          </p>
+                          <h4 className={`mt-1 text-lg font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+                            {subscriber.customer}
+                          </h4>
+                          <p className={`text-sm ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                            {subscriber.name}
+                            {subscriber.phone ? ` · ${subscriber.phone}` : ''}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          <span
+                            className="rounded-full px-2.5 py-1 text-[10px] font-bold uppercase text-slate-900"
+                            style={{ backgroundColor: BRAND }}
+                          >
+                            {subscriber.status}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${
+                              lightMode ? 'bg-slate-100 text-slate-700' : 'bg-slate-800 text-slate-200'
+                            }`}
+                          >
+                            Pag. {subscriber.paymentStatus || '—'}
+                          </span>
+                        </div>
+
+                        {issues.length > 0 ? (
+                          <ul className="flex flex-wrap gap-1.5">
+                            {issues.map((issue) => (
+                              <li
+                                key={issue}
+                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                  lightMode ? 'bg-amber-50 text-amber-800' : 'bg-amber-500/10 text-amber-100'
+                                }`}
+                              >
+                                <AlertTriangle className="size-3" /> {issue}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+
+                        <div className={`rounded-xl border p-3 text-xs ${lightMode ? 'border-slate-100' : 'border-slate-600'}`}>
+                          <p className={lightMode ? 'text-slate-500' : 'text-slate-400'}>
+                            {cycleOpen && subscriber.cycleEndsAt
+                              ? `Ciclo até ${new Date(subscriber.cycleEndsAt).toLocaleString('pt-BR')}`
+                              : 'Sem ciclo aberto'}
+                            {!cycleOpen ? ' · ciclo encerrado / não renovado' : ''}
+                            {subscriber.cancelRenewalAt ? ' · renovação cancelada' : ''}
+                          </p>
+                          {granted > 0 ? (
+                            <div className="mt-2">
+                              <div className="mb-1 flex justify-between text-[11px]">
+                                <span className={lightMode ? 'text-slate-500' : 'text-slate-400'}>Uso do ciclo</span>
+                                <span className="font-semibold">{pct}% ({used}/{granted})</span>
+                              </div>
+                              <div className={`h-1.5 overflow-hidden rounded-full ${lightMode ? 'bg-slate-100' : 'bg-slate-800'}`}>
+                                <div
+                                  className="h-full rounded-full transition-all"
+                                  style={{ width: `${pct}%`, backgroundColor: BRAND }}
+                                />
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
+
+                        <div>
+                          <p className={`mb-2 text-[10px] font-bold uppercase tracking-wide ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                            Benefícios
+                          </p>
+                          {cycleOpen && subscriber.benefits.length > 0 ? (
+                            <ul className="space-y-2">
+                              {subscriber.benefits.map((benefit) => {
+                                const label = benefitLabel(benefit)
+                                const isCompanion =
+                                  benefit.serviceId === COMPANION_SERVICE_ID || benefit.kind === 'COMPANION'
+                                const displayLabel = isCompanion ? 'Acompanhamento' : label
+                                return (
+                                  <li
+                                    key={benefit.serviceId}
+                                    className={`rounded-xl border px-3 py-2 text-xs ${
+                                      lightMode ? 'border-slate-200' : 'border-slate-600'
+                                    }`}
+                                  >
+                                    <p className={`font-semibold ${lightMode ? 'text-slate-800' : 'text-slate-100'}`}>
+                                      {displayLabel}
+                                    </p>
+                                    <p className={`mt-0.5 ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                                      Disp. {Number(benefit.available) || 0} · Res. {Number(benefit.reserved) || 0} ·
+                                      Uso {Number(benefit.consumed) || 0}
+                                      {(Number(benefit.forfeited) || 0) > 0
+                                        ? ` · Venc. ${Number(benefit.forfeited) || 0}`
+                                        : ''}
+                                    </p>
+                                    <div className="mt-2 flex gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setAdjustError('')
+                                          setAdjustReason('')
+                                          setAdjustTarget({
+                                            subscriberId: subscriber.id,
+                                            serviceId: benefit.serviceId,
+                                            label: displayLabel,
+                                            delta: -1,
+                                          })
+                                        }}
+                                        className="rounded-lg border border-rose-400/40 px-2.5 py-1 text-[11px] font-bold text-rose-400"
+                                      >
+                                        −1
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setAdjustError('')
+                                          setAdjustReason('')
+                                          setAdjustTarget({
+                                            subscriberId: subscriber.id,
+                                            serviceId: benefit.serviceId,
+                                            label: displayLabel,
+                                            delta: 1,
+                                          })
+                                        }}
+                                        className="rounded-lg border border-emerald-400/40 px-2.5 py-1 text-[11px] font-bold text-emerald-400"
+                                      >
+                                        +1
+                                      </button>
+                                    </div>
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          ) : (
+                            <p className="text-xs text-amber-400">
+                              Sem benefícios ajustáveis neste momento (ciclo encerrado ou pendente).
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })()
+                ) : (
+                  <p className="text-sm text-slate-400">Selecione um assinante na lista.</p>
+                )}
+              </aside>
+            </div>
           )}
         </div>
       )}

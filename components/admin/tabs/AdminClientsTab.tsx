@@ -1,21 +1,22 @@
 'use client'
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
-import { Gift, Pencil, Phone, Repeat, Search, Ticket, Trash2, Users } from 'lucide-react'
+import { Ticket, Trash2, Users } from 'lucide-react'
 import { authFetch } from '@/lib/api'
 import {
   AdminButton,
   AdminEmpty,
   AdminError,
   AdminLoading,
-  AdminStat,
   inputClass,
   labelClass,
   sectionClass,
 } from '../ui/AdminUi'
+import AdminClientsListPanel from '../clients/AdminClientsListPanel'
 import { useConfirm } from '../ui/useConfirm'
 import type {
   AdminTabProps,
+  Appointment,
   CustomersListResponse,
   LoyaltyReward,
   LoyaltyRewardType,
@@ -29,6 +30,7 @@ import {
   deleteClientGroup,
   deleteCoupon,
   deleteLoyaltyReward,
+  fetchAppointments,
   fetchClientGroups,
   fetchCoupons,
   fetchCustomers,
@@ -48,24 +50,11 @@ type ClientsSubTab = 'lista' | 'grupos' | 'cupons'
 type EnrollPlan = { id: string; name: string; price: number; availability: string }
 type EnrollSub = { customerId: string; status: string; name: string }
 
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('')
-}
-
-function formatPhone(phone?: string | null) {
-  if (!phone) return '—'
-  const d = phone.replace(/\D/g, '')
-  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
-  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
-  return phone
-}
-
-export default function AdminClientsTab({ salonId, lightMode = false }: AdminTabProps) {
+export default function AdminClientsTab({
+  salonId,
+  lightMode = false,
+  onNavigateTab,
+}: AdminTabProps) {
   const { confirm, confirmDialog } = useConfirm(lightMode)
   const [subTab, setSubTab] = useState<ClientsSubTab>('lista')
   const [data, setData] = useState<CustomersListResponse | null>(null)
@@ -74,6 +63,7 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
   const [coupons, setCoupons] = useState<SalonCoupon[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [professionals, setProfessionals] = useState<Professional[]>([])
+  const [appointments, setAppointments] = useState<Appointment[]>([])
   const [groupFilter, setGroupFilter] = useState('')
   const [barberFilter, setBarberFilter] = useState('')
   const [loading, setLoading] = useState(true)
@@ -130,23 +120,22 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
   const [enrollError, setEnrollError] = useState('')
   const [enrollNote, setEnrollNote] = useState('')
   const [cashAmount, setCashAmount] = useState('')
+  const [discountReason, setDiscountReason] = useState('')
   const [cutMonth, setCutMonth] = useState('')
-  const [clientsPage, setClientsPage] = useState(1)
-  const CLIENTS_PER_PAGE = 10
 
   const rewardProducts = useMemo(
     () => products.filter((p) => p.isReward && p.isActive !== false),
     [products],
   )
 
-  const clientsTotal = data?.customers.length ?? 0
-  const clientsTotalPages = Math.max(1, Math.ceil(clientsTotal / CLIENTS_PER_PAGE))
-  const pagedCustomers = useMemo(() => {
-    if (!data?.customers.length) return []
-    const page = Math.min(clientsPage, clientsTotalPages)
-    const start = (page - 1) * CLIENTS_PER_PAGE
-    return data.customers.slice(start, start + CLIENTS_PER_PAGE)
-  }, [data?.customers, clientsPage, clientsTotalPages])
+  const subscriptionByCustomer = useMemo(() => {
+    const map = new Map<string, { name: string; status: string }>()
+    for (const row of enrollSubs) {
+      if (row.status !== 'ACTIVE' && row.status !== 'PENDING_PAYMENT') continue
+      map.set(row.customerId, { name: row.name, status: row.status })
+    }
+    return map
+  }, [enrollSubs])
 
   async function load(
     search = query,
@@ -164,7 +153,7 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
     setLoading(true)
     setError('')
     try {
-      const [customers, loyaltyRewards, productList, groupList, couponList, professionalList] =
+      const [customers, loyaltyRewards, productList, groupList, couponList, professionalList, apts, manage] =
         await Promise.all([
           fetchCustomers(salonId, { q: search, ...filters }),
           fetchLoyaltyRewards(salonId),
@@ -172,6 +161,13 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
           fetchClientGroups(salonId),
           fetchCoupons(salonId),
           fetchProfessionals(salonId).catch(() => [] as Professional[]),
+          fetchAppointments(salonId).catch(() => [] as Appointment[]),
+          authFetch(`/subscriptions/salon/${salonId}/manage`)
+            .then(async (response) => {
+              if (!response.ok) return { subscribers: [] as EnrollSub[] }
+              return response.json() as Promise<{ subscribers?: EnrollSub[] }>
+            })
+            .catch(() => ({ subscribers: [] as EnrollSub[] })),
         ])
       setData(customers)
       setRewards(loyaltyRewards)
@@ -179,6 +175,8 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
       setGroups(groupList)
       setCoupons(couponList)
       setProfessionals(professionalList)
+      setAppointments(apts)
+      setEnrollSubs(manage.subscribers || [])
       if (!selectedGroupId && groupList[0]) setSelectedGroupId(groupList[0].id)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar clientes.')
@@ -194,7 +192,6 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
 
   async function handleSearch(event: FormEvent) {
     event.preventDefault()
-    setClientsPage(1)
     await load(query)
   }
 
@@ -203,7 +200,6 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
     setGroupFilter('')
     setBarberFilter('')
     setCutMonth('')
-    setClientsPage(1)
     await load('', { groupId: '', professionalId: '', month: '' })
   }
 
@@ -212,7 +208,6 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
     const professionalId = next.professionalId ?? barberFilter
     setGroupFilter(groupId)
     setBarberFilter(professionalId)
-    setClientsPage(1)
     await load(query, { groupId, professionalId, month: cutMonth })
   }
 
@@ -368,10 +363,11 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
     setEnrollCustomerId(customerId)
     setEnrollError('')
     setEnrollNote('')
+    setDiscountReason('')
     if (!salonId) return
     setEnrollBusy(true)
     try {
-      const response = await authFetch(`/subscriptions/salon/${salonId}/manage`)
+      const response = await authFetch(`/subscriptions/salon/${salonId}/manage?status=ALL`)
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Não foi possível carregar os planos.')
       const available = ((payload.plans || []) as EnrollPlan[]).filter((plan) => plan.availability === 'AVAILABLE')
@@ -396,23 +392,42 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
       setEnrollError('Informe o valor recebido em dinheiro.')
       return
     }
+    const plan = enrollPlans.find((item) => item.id === enrollPlanId)
+    const planPrice = Number(plan?.price || 0)
+    const amountCents = Math.round(amount * 100)
+    const planCents = Math.round(planPrice * 100)
+    if (amountCents > planCents) {
+      setEnrollError('O valor em dinheiro não pode ser maior que o preço do plano.')
+      return
+    }
+    const reason = discountReason.trim()
+    if (amountCents < planCents && reason.length < 3) {
+      setEnrollError('Informe a justificativa do desconto (mín. 3 caracteres).')
+      return
+    }
     setEnrollBusy(true)
     setEnrollError('')
     setEnrollNote('')
     try {
       const response = await authFetch(`/subscriptions/salon/${salonId}/customers/${enrollCustomerId}/subscribe`, {
         method: 'POST',
-        body: JSON.stringify({ planId: enrollPlanId, method: 'CASH', amount }),
+        body: JSON.stringify({
+          planId: enrollPlanId,
+          method: 'CASH',
+          amount,
+          ...(amountCents < planCents ? { discountReason: reason } : {}),
+        }),
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Não foi possível registrar o dinheiro.')
-      const planName = enrollPlans.find((plan) => plan.id === enrollPlanId)?.name || 'plano'
+      const planName = plan?.name || 'plano'
       const received = amount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
       setEnrollNote(
         payload.startsLater
           ? `Dinheiro de ${received} registrado. O próximo ciclo começa em ${new Date(payload.cycleStartsAt).toLocaleDateString('pt-BR')}.`
           : `Cliente na assinatura. Recebido ${received} em dinheiro.`,
       )
+      setDiscountReason('')
       setEnrollSubs((current) => [
         ...current.filter((row) => row.customerId !== enrollCustomerId),
         { customerId: enrollCustomerId, status: 'ACTIVE', name: planName },
@@ -449,6 +464,7 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
               setEnrollPlanId(nextId)
               const plan = enrollPlans.find((item) => item.id === nextId)
               if (plan) setCashAmount(String(Number(plan.price)))
+              setDiscountReason('')
             }}
             className={inputClass(lightMode)}
           >
@@ -471,6 +487,24 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
             className={inputClass(lightMode)}
           />
         </div>
+        {(() => {
+          const plan = enrollPlans.find((item) => item.id === enrollPlanId)
+          const amount = Number(String(cashAmount).replace(',', '.'))
+          const showReason =
+            plan && Number.isFinite(amount) && Math.round(amount * 100) < Math.round(Number(plan.price) * 100)
+          if (!showReason) return null
+          return (
+            <div>
+              <label className={labelClass(lightMode)}>Justificativa do desconto</label>
+              <input
+                value={discountReason}
+                onChange={(event) => setDiscountReason(event.target.value)}
+                placeholder="Ex.: cortesia, promoção do mês…"
+                className={inputClass(lightMode)}
+              />
+            </div>
+          )
+        })()}
         <div className="flex flex-wrap gap-2">
           <AdminButton type="button" variant="warning" disabled={enrollBusy || !enrollPlanId} onClick={payCash}>
             Pago em dinheiro
@@ -538,374 +572,43 @@ export default function AdminClientsTab({ salonId, lightMode = false }: AdminTab
       {loading && !data ? <AdminLoading lightMode={lightMode} /> : null}
 
       {subTab === 'lista' && data ? (
-        <>
-          <div>
-            <h3 className={`text-lg font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>Lista de Clientes</h3>
-            <p className={`mt-1 text-sm ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-              {cutMonth
-                ? `Quem cortou em ${new Date(`${cutMonth}-01T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}`
-                : `Cortes no período atual (${data.loyaltyResetMode === 'MONTHLY' ? 'mensal' : 'infinito'}) · busque por nome ou telefone`}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <AdminStat
-              lightMode={lightMode}
-              label="Total de Clientes"
-              value={String(data.summary.totalCustomers)}
-            />
-            <div className={`rounded-2xl border p-4 shadow-sm ${lightMode ? 'border-slate-200 bg-white' : 'border-slate-600 bg-[#142035]'}`}>
-              <p className={`text-xs font-semibold uppercase tracking-wide ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                Cortes no período
-              </p>
-              <p className={`mt-2 text-2xl font-black ${lightMode ? 'text-slate-900' : 'text-white'}`}>
-                {data.summary.totalCutsInPeriod}
-              </p>
-              <label className={`mt-3 block text-[11px] font-semibold ${lightMode ? 'text-slate-600' : 'text-slate-300'}`}>
-                Mês
-              </label>
-              <input
-                type="month"
-                value={cutMonth}
-                onChange={(event) => {
-                  const month = event.target.value
-                  setCutMonth(month)
-                  setClientsPage(1)
-                  void load(query, { groupId: groupFilter, professionalId: barberFilter, month })
-                }}
-                className={`${inputClass(lightMode)} mt-1`}
-              />
-              <p className={`mt-1 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                {cutMonth ? 'A lista mostra só quem cortou nesse mês.' : 'Escolha um mês para ver quem cortou.'}
-              </p>
-            </div>
-            <AdminStat
-              lightMode={lightMode}
-              tone="success"
-              label="Prêmios Disponíveis"
-              value={String(data.summary.availableRewards)}
-            />
-          </div>
-
-          <form onSubmit={handleSearch} className="flex flex-col gap-2 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Pesquisar por nome ou telefone"
-                className={`${inputClass(lightMode)} pl-9`}
-              />
-            </div>
-            <div className="flex gap-2">
-              <AdminButton type="submit" className="flex-1 sm:flex-none">
-                Buscar
-              </AdminButton>
-              <AdminButton type="button" variant="ghost" className="flex-1 sm:flex-none" onClick={handleClearSearch}>
-                Limpar
-              </AdminButton>
-            </div>
-          </form>
-
-          <div className="grid gap-2 sm:grid-cols-2">
-            <div>
-              <label className={labelClass(lightMode)}>Grupo</label>
-              <select
-                value={groupFilter}
-                onChange={(e) => applyFilter({ groupId: e.target.value })}
-                className={inputClass(lightMode)}
-              >
-                <option value="">Todos os grupos</option>
-                {groups.map((group) => (
-                  <option key={group.id} value={group.id}>
-                    {group.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={labelClass(lightMode)}>Cortou com</label>
-              <select
-                value={barberFilter}
-                onChange={(e) => applyFilter({ professionalId: e.target.value })}
-                className={inputClass(lightMode)}
-              >
-                <option value="">Qualquer barbeiro</option>
-                {professionals.map((pro) => (
-                  <option key={pro.id} value={pro.id}>
-                    {pro.user?.name || 'Profissional'}
-                  </option>
-                ))}
-              </select>
-              <p className={`mt-1 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                Mostra só quem já concluiu corte com esse barbeiro — bom para montar um grupo dos
-                clientes dele.
-              </p>
-            </div>
-          </div>
-
-          <div className={`${sectionClass(lightMode)} overflow-hidden p-0`}>
-            {!data.customers.length ? (
-              <div className="p-4">
-                <AdminEmpty lightMode={lightMode} text="Nenhum cliente encontrado." />
-              </div>
-            ) : (
-              <>
-                {/* Mobile: cards — scroll vertical da página livre */}
-                <ul className={`divide-y sm:hidden ${lightMode ? 'divide-slate-100' : 'divide-slate-700/80'}`}>
-                  {pagedCustomers.map((customer) => (
-                    <li key={customer.id} className="px-3 py-3">
-                      {editingCustomerId === customer.id ? (
-                        <div className="grid gap-2">
-                          <div>
-                            <label className={labelClass(lightMode)}>Nome</label>
-                            <input
-                              value={editName}
-                              onChange={(e) => setEditName(e.target.value)}
-                              className={inputClass(lightMode)}
-                              required
-                            />
-                          </div>
-                          <div>
-                            <label className={labelClass(lightMode)}>Telefone</label>
-                            <input
-                              value={editPhone}
-                              onChange={(e) => setEditPhone(e.target.value)}
-                              placeholder="(11) 99999-9999"
-                              className={inputClass(lightMode)}
-                            />
-                          </div>
-                          <div className="flex gap-2">
-                            <AdminButton type="button" disabled={savingCustomer} onClick={saveCustomerEdit}>
-                              {savingCustomer ? 'Salvando...' : 'Salvar'}
-                            </AdminButton>
-                            <AdminButton type="button" variant="ghost" onClick={() => setEditingCustomerId(null)}>
-                              Cancelar
-                            </AdminButton>
-                          </div>
-                        </div>
-                      ) : (
-                        <div>
-                          <div className="flex items-start gap-3">
-                          <div className="grid size-10 shrink-0 place-items-center rounded-full bg-indigo-500/20 text-xs font-bold text-indigo-300">
-                            {initials(customer.name)}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className={`truncate font-semibold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
-                              {customer.name}
-                            </p>
-                            <p className="mt-0.5 truncate text-xs text-slate-400">
-                              <Phone className="mr-1 inline size-3" />
-                              {formatPhone(customer.phone)}
-                            </p>
-                            {customer.barbers?.length ? (
-                              <p className="mt-0.5 text-[11px] text-slate-400">
-                                Cortou com{' '}
-                                {customer.barbers.map((b) => `${b.name} (${b.cuts})`).join(', ')}
-                              </p>
-                            ) : null}
-                            {customer.availableRewards.length ? (
-                              <div className="mt-2 flex flex-wrap gap-1">
-                                {customer.availableRewards.map((earn) => (
-                                  <button
-                                    key={earn.earnId}
-                                    type="button"
-                                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-xs font-semibold text-emerald-300"
-                                    onClick={() => redeemLoyaltyEarn(earn.earnId).then(() => load())}
-                                  >
-                                    <Gift className="size-3" />
-                                    {earn.title}
-                                  </button>
-                                ))}
-                              </div>
-                            ) : null}
-                          </div>
-                          <div className="flex shrink-0 flex-col items-end gap-2">
-                            <span className="text-base font-bold tabular-nums text-emerald-400">
-                              {customer.completedCuts}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => startEditCustomer(customer)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-slate-700/80 px-2 py-1 text-[11px] font-semibold text-slate-100"
-                            >
-                              <Pencil className="size-3" /> Editar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openEnroll(customer.id)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white"
-                            >
-                              <Repeat className="size-3" /> Assinatura
-                            </button>
-                          </div>
-                          </div>
-                          {enrollCustomerId === customer.id ? <div className="mt-3">{enrollBox()}</div> : null}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-
-                {/* Desktop: tabela */}
-                <div className="hidden scrollbar-none overflow-x-auto sm:block [-webkit-overflow-scrolling:touch]">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr
-                        className={`border-b text-left text-[11px] font-bold uppercase tracking-wide ${
-                          lightMode ? 'border-slate-200 text-slate-500' : 'border-slate-700 text-slate-500'
-                        }`}
-                      >
-                        <th className="px-4 py-3">Cliente</th>
-                        <th className="px-4 py-3">Telefone</th>
-                        <th className="px-4 py-3">Cortou com</th>
-                        <th className="px-4 py-3">Cortes</th>
-                        <th className="px-4 py-3">Prêmios</th>
-                        <th className="px-4 py-3">Ações</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pagedCustomers.map((customer) => (
-                        <tr
-                          key={customer.id}
-                          className={`border-b last:border-0 ${lightMode ? 'border-slate-100' : 'border-slate-700/80'}`}
-                        >
-                          {editingCustomerId === customer.id ? (
-                            <td colSpan={6} className="px-4 py-3">
-                              <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto]">
-                                <div>
-                                  <label className={labelClass(lightMode)}>Nome</label>
-                                  <input
-                                    value={editName}
-                                    onChange={(e) => setEditName(e.target.value)}
-                                    className={inputClass(lightMode)}
-                                    required
-                                  />
-                                </div>
-                                <div>
-                                  <label className={labelClass(lightMode)}>Telefone</label>
-                                  <input
-                                    value={editPhone}
-                                    onChange={(e) => setEditPhone(e.target.value)}
-                                    placeholder="(11) 99999-9999"
-                                    className={inputClass(lightMode)}
-                                  />
-                                </div>
-                                <div className="flex items-end">
-                                  <AdminButton type="button" disabled={savingCustomer} onClick={saveCustomerEdit}>
-                                    {savingCustomer ? 'Salvando...' : 'Salvar'}
-                                  </AdminButton>
-                                </div>
-                                <div className="flex items-end">
-                                  <AdminButton type="button" variant="ghost" onClick={() => setEditingCustomerId(null)}>
-                                    Cancelar
-                                  </AdminButton>
-                                </div>
-                              </div>
-                            </td>
-                          ) : (
-                            <>
-                              <td className="px-4 py-3">
-                                <div className="flex items-center gap-3">
-                                  <div className="grid size-9 place-items-center rounded-full bg-indigo-500/20 text-xs font-bold text-indigo-300">
-                                    {initials(customer.name)}
-                                  </div>
-                                  <p className={`font-semibold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
-                                    {customer.name}
-                                  </p>
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-slate-400">
-                                <Phone className="mr-1 inline size-3" />
-                                {formatPhone(customer.phone)}
-                              </td>
-                              <td className="px-4 py-3 text-xs text-slate-400">
-                                {customer.barbers?.length
-                                  ? customer.barbers.map((b) => `${b.name} (${b.cuts})`).join(', ')
-                                  : '—'}
-                              </td>
-                              <td className="px-4 py-3 font-semibold tabular-nums text-emerald-400">
-                                {customer.completedCuts}
-                              </td>
-                              <td className="px-4 py-3 text-slate-400">
-                                {customer.availableRewards.length
-                                  ? customer.availableRewards.map((earn) => (
-                                      <button
-                                        key={earn.earnId}
-                                        type="button"
-                                        className="mr-1 inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-xs font-semibold text-emerald-300"
-                                        onClick={() => redeemLoyaltyEarn(earn.earnId).then(() => load())}
-                                      >
-                                        <Gift className="size-3" />
-                                        {earn.title}
-                                      </button>
-                                    ))
-                                  : '—'}
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="flex flex-wrap gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => startEditCustomer(customer)}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-slate-700/80 px-2.5 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-600"
-                                  >
-                                    <Pencil className="size-3.5" /> Editar
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => openEnroll(customer.id)}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-                                  >
-                                    <Repeat className="size-3.5" /> Assinatura
-                                  </button>
-                                </div>
-                                {enrollCustomerId === customer.id ? <div className="mt-3 min-w-[280px]">{enrollBox()}</div> : null}
-                              </td>
-                            </>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {clientsTotalPages > 1 ? (
-                  <div
-                    className={`flex flex-wrap items-center justify-between gap-3 border-t px-3 py-3 sm:px-4 ${
-                      lightMode ? 'border-slate-200' : 'border-slate-700'
-                    }`}
-                  >
-                    <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                      Página {Math.min(clientsPage, clientsTotalPages)} de {clientsTotalPages}
-                      {' · '}
-                      {clientsTotal} cliente{clientsTotal === 1 ? '' : 's'}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <AdminButton
-                        type="button"
-                        variant="ghost"
-                        className="h-9 px-3 text-xs"
-                        disabled={clientsPage <= 1}
-                        onClick={() => setClientsPage((p) => Math.max(1, p - 1))}
-                      >
-                        Anterior
-                      </AdminButton>
-                      <AdminButton
-                        type="button"
-                        variant="ghost"
-                        className="h-9 px-3 text-xs"
-                        disabled={clientsPage >= clientsTotalPages}
-                        onClick={() => setClientsPage((p) => Math.min(clientsTotalPages, p + 1))}
-                      >
-                        Próxima
-                      </AdminButton>
-                    </div>
-                  </div>
-                ) : null}
-              </>
-            )}
-          </div>
-        </>
+        <AdminClientsListPanel
+          lightMode={lightMode}
+          customers={data.customers}
+          groups={groups}
+          professionals={professionals}
+          query={query}
+          onQueryChange={setQuery}
+          onSearch={handleSearch}
+          onClearSearch={() => void handleClearSearch()}
+          groupFilter={groupFilter}
+          barberFilter={barberFilter}
+          onGroupFilter={(groupId) => void applyFilter({ groupId })}
+          onBarberFilter={(professionalId) => void applyFilter({ professionalId })}
+          cutMonth={cutMonth}
+          onCutMonth={(month) => {
+            setCutMonth(month)
+            void load(query, { groupId: groupFilter, professionalId: barberFilter, month })
+          }}
+          subscriptionByCustomer={subscriptionByCustomer}
+          appointments={appointments}
+          editingCustomerId={editingCustomerId}
+          editName={editName}
+          editPhone={editPhone}
+          savingCustomer={savingCustomer}
+          onEditName={setEditName}
+          onEditPhone={setEditPhone}
+          onStartEdit={startEditCustomer}
+          onCancelEdit={() => setEditingCustomerId(null)}
+          onSaveEdit={() => void saveCustomerEdit()}
+          enrollCustomerId={enrollCustomerId}
+          onOpenEnroll={(id) => void openEnroll(id)}
+          enrollBox={enrollBox()}
+          onRedeem={(earnId) => {
+            void redeemLoyaltyEarn(earnId).then(() => load())
+          }}
+          onNavigateAgenda={onNavigateTab ? () => onNavigateTab('agenda') : undefined}
+        />
       ) : null}
 
       {subTab === 'grupos' ? (
