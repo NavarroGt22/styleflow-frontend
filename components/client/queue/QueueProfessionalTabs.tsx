@@ -1,6 +1,6 @@
 'use client'
 
-import type { QueueSession } from './types'
+import { queueClientStatus, type QueueSession } from './types'
 
 type Props = {
   queues: QueueSession[]
@@ -27,6 +27,11 @@ export function QueueProfessionalTabs({ queues, selectedSessionId, brandColor, o
             style={isActive ? { backgroundColor: brandColor } : undefined}
           >
             {q.professionalName}
+            {queueClientStatus(q) ? (
+              <span className="ml-1.5 text-[10px] font-black uppercase tracking-wide opacity-80">
+                {q.paused ? 'pausada' : 'fechada'}
+              </span>
+            ) : null}
           </button>
         )
       })}

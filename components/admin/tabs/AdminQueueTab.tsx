@@ -7,6 +7,7 @@ import {
   Clock,
   Copy,
   DollarSign,
+  Pause,
   Play,
   Plus,
   Scissors,
@@ -14,13 +15,13 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AdminCheckoutModal from '../AdminCheckoutModal'
 import QueuePermanentQrCard from '../QueuePermanentQrCard'
-import QueueAutomationSettings from '../queue/QueueAutomationSettings'
 import { AdminButton, AdminEmpty, AdminError, AdminLoading, AdminModal, inputClass, labelClass } from '../ui/AdminUi'
 import { useConfirm } from '../ui/useConfirm'
 import type {
   AdminTabProps,
   Appointment,
   Professional,
+  QueueControlState,
   QueueEntry,
   QueueSession,
   QueueWhatsAppDispatch,
@@ -29,12 +30,17 @@ import type {
 import { resolveQueuePublicUrl } from '@/lib/admin/platform-urls'
 import {
   addWalkInToQueue,
+  closeQueueSession,
   fetchMyProfessionalProfile,
   fetchProfessionals,
+  fetchQueueSession,
   fetchSalon,
   fetchServices,
   openQueueSession,
+  pauseQueueSession,
+  reopenQueueSession,
   reorderQueueEntry,
+  resumeQueueSession,
   skipQueueEntry,
   startNextInQueue,
 } from '@/lib/admin/api'
@@ -254,7 +260,16 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
     if (!professionalId) return
     try {
       const opened = await openQueueSession(professionalId, localToday())
-      setSession(opened)
+      if (!opened?.id) {
+        setSession(null)
+        return
+      }
+      // POST /queue/session devolve a sessão do dia sem o flag `paused`. O GET é a fonte do contrato.
+      try {
+        setSession(await fetchQueueSession(opened.id))
+      } catch {
+        setSession(opened)
+      }
     } catch {
       setSession(null)
     }
@@ -323,8 +338,86 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
     setCheckoutApt(apt)
   }
 
+  const queueClosed = session?.isOpen === false
+  const queuePaused = session?.paused === true
+  const entriesBlocked = Boolean(session) && (queueClosed || queuePaused)
+
+  function applyControlState(state: QueueControlState) {
+    setSession((current) =>
+      current
+        ? {
+            ...current,
+            isOpen: state.isOpen,
+            paused: state.paused,
+            pausedAt: state.pausedAt,
+            pauseAppointmentId: state.pauseAppointmentId,
+            pauseAppointment: state.pauseAppointment,
+          }
+        : current,
+    )
+  }
+
+  async function refreshOpenSession() {
+    if (!session?.id) return
+    const fresh = await fetchQueueSession(session.id)
+    setSession(fresh)
+  }
+
+  async function runQueueControl(action: 'close' | 'reopen' | 'pause' | 'resume') {
+    if (!session?.id) return
+    setWorking(true)
+    setError('')
+    try {
+      const call =
+        action === 'close'
+          ? closeQueueSession
+          : action === 'reopen'
+            ? reopenQueueSession
+            : action === 'pause'
+              ? pauseQueueSession
+              : resumeQueueSession
+      applyControlState(await call(session.id))
+      await refreshOpenSession()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível atualizar a fila.')
+      try {
+        await refreshOpenSession()
+      } catch {
+        /* mantém o estado já aplicado */
+      }
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  async function handlePause() {
+    const ok = await confirm({
+      title: 'Pausar a fila?',
+      message:
+        'Isso bloqueia o horário até você retomar. Ninguém entra na fila e o próximo cliente não é chamado.',
+      confirmLabel: 'Sim, pausar',
+    })
+    if (!ok) return
+    await runQueueControl('pause')
+  }
+
+  async function handleCloseQueue() {
+    const ok = await confirm({
+      title: 'Fechar a fila?',
+      message:
+        'As entradas encerram por hoje. Quem já está na fila continua, e você ainda pode chamar o próximo se a fila não estiver pausada.',
+      confirmLabel: 'Sim, fechar',
+    })
+    if (!ok) return
+    await runQueueControl('close')
+  }
+
   async function handleStartNext() {
     if (!session?.id) return
+    if (queuePaused) {
+      setError('A fila está pausada. Não é possível chamar o próximo até retomar.')
+      return
+    }
     if (activeEntry) {
       openCheckout(activeEntry, 'completeAndNext')
       return
@@ -342,6 +435,14 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
 
   async function handleWalkIn() {
     if (!session?.id || !walkInName.trim() || !walkInServiceIds.length) return
+    if (entriesBlocked) {
+      setError(
+        queuePaused
+          ? 'A fila está pausada. Ninguém entra até o bloqueio ser removido.'
+          : 'A fila está fechada. Entradas encerradas.',
+      )
+      return
+    }
     setWorking(true)
     try {
       await addWalkInToQueue(session.id, {
@@ -430,9 +531,6 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
             ) : null}
           </div>
         </div>
-        {isOwner ? (
-          <QueueAutomationSettings salonId={salonId} salonSlug={salonSlug} lightMode={lightMode} />
-        ) : null}
       </div>
     )
   }
@@ -440,11 +538,29 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
   return (
     <div>
       <div className="mb-8 mt-4">
-        <h1 className={`text-3xl font-bold tracking-tight ${lightMode ? 'text-gray-900' : 'text-white'}`}>
-          Painel de Fila Dinâmica
-        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className={`text-3xl font-bold tracking-tight ${lightMode ? 'text-gray-900' : 'text-white'}`}>
+            Painel de Fila Dinâmica
+          </h1>
+          {session && queuePaused ? (
+            <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-200">
+              Pausada
+            </span>
+          ) : null}
+          {session && queueClosed ? (
+            <span className="rounded-full border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-rose-700 dark:text-rose-200">
+              Fechada
+            </span>
+          ) : null}
+        </div>
         <p className={`mt-1 ${lightMode ? 'text-gray-500' : 'text-slate-400'}`}>
-          Gerencie a fila de clientes do dia por profissional em tempo real.
+          {session && queuePaused && queueClosed
+            ? 'Fila fechada e pausada. Ninguém entra e o próximo não é chamado até reabrir e retomar.'
+            : session && queuePaused
+              ? 'Fila pausada (horário bloqueado). Ninguém entra e o próximo não é chamado até retomar.'
+              : session && queueClosed
+                ? 'Fila fechada — entradas encerradas. Quem já está na fila continua; você ainda pode chamar o próximo.'
+                : 'Gerencie a fila de clientes do dia por profissional em tempo real.'}
         </p>
       </div>
 
@@ -486,9 +602,44 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
             ) : null}
           </div>
           {session ? (
-            <AdminButton variant="success" onClick={() => setWalkInOpen(true)} className="h-11">
-              <Plus className="size-4" /> Adicionar na Fila
-            </AdminButton>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                title={
+                  queuePaused
+                    ? 'Fila pausada: ninguém entra até retomar.'
+                    : queueClosed
+                      ? 'Fila fechada: entradas encerradas.'
+                      : undefined
+                }
+              >
+                <AdminButton
+                  variant="success"
+                  onClick={() => setWalkInOpen(true)}
+                  disabled={working || entriesBlocked}
+                  className="h-11"
+                >
+                  <Plus className="size-4" /> Adicionar na Fila
+                </AdminButton>
+              </span>
+              {queuePaused ? (
+                <AdminButton variant="success" onClick={() => runQueueControl('resume')} disabled={working} className="h-11">
+                  <Play className="size-4" /> Retomar
+                </AdminButton>
+              ) : (
+                <AdminButton variant="warning" onClick={handlePause} disabled={working} className="h-11">
+                  <Pause className="size-4" /> Pausar (bloquear)
+                </AdminButton>
+              )}
+              {queueClosed ? (
+                <AdminButton onClick={() => runQueueControl('reopen')} disabled={working} className="h-11">
+                  Reabrir fila
+                </AdminButton>
+              ) : (
+                <AdminButton variant="danger" onClick={handleCloseQueue} disabled={working} className="h-11">
+                  Fechar fila
+                </AdminButton>
+              )}
+            </div>
           ) : null}
         </div>
 
@@ -517,12 +668,6 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
       {salon.queueAllowClientView !== false && publicUrl ? (
         <div className="mb-8">
           <QueuePermanentQrCard url={publicUrl} salonName={salon.name} lightMode={lightMode} />
-        </div>
-      ) : null}
-
-      {isOwner ? (
-        <div className="mb-8">
-          <QueueAutomationSettings salonId={salonId} salonSlug={salonSlug} lightMode={lightMode} />
         </div>
       ) : null}
 
@@ -585,10 +730,16 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
                   <button
                     type="button"
                     onClick={handleStartNext}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 py-3 font-bold text-white transition hover:bg-white/20 active:scale-95"
+                    disabled={queuePaused || working}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 py-3 font-bold text-white transition hover:bg-white/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Play className="size-4" /> Cobrar & Chamar Próximo
                   </button>
+                  {queuePaused ? (
+                    <p className="text-center text-[11px] font-semibold text-amber-100">
+                      Fila pausada: o próximo não é chamado até retomar.
+                    </p>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => handleSkip(activeEntry.id)}
@@ -601,15 +752,37 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
             ) : (
               <div
                 className={`flex flex-col items-center rounded-2xl border p-8 text-center shadow-sm ${
-                  lightMode ? 'border-gray-100 bg-white' : 'border-slate-700 bg-slate-800'
+                  queuePaused
+                    ? lightMode
+                      ? 'border-amber-200 bg-amber-50'
+                      : 'border-amber-700/50 bg-amber-950/30'
+                    : queueClosed
+                      ? lightMode
+                        ? 'border-rose-200 bg-rose-50'
+                        : 'border-rose-800/50 bg-rose-950/20'
+                      : lightMode
+                        ? 'border-gray-100 bg-white'
+                        : 'border-slate-700 bg-slate-800'
                 }`}
               >
-                <Play className="mb-3 size-8 animate-bounce text-indigo-500" />
-                <h4 className={`font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>Nenhum Cliente em Andamento</h4>
+                {queuePaused ? (
+                  <Pause className="mb-3 size-8 text-amber-500" />
+                ) : (
+                  <Play className="mb-3 size-8 animate-bounce text-indigo-500" />
+                )}
+                <h4 className={`font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>
+                  {queuePaused ? 'Fila pausada (horário bloqueado)' : 'Nenhum Cliente em Andamento'}
+                </h4>
                 <p className="mt-1 mb-4 text-xs text-slate-500">
-                  Inicie o dia de atendimento chamando o primeiro cliente da lista.
+                  {queuePaused && queueClosed
+                    ? 'Ninguém entra e o próximo não é chamado. A fila também está fechada.'
+                    : queuePaused
+                      ? 'Ninguém entra e o próximo não é chamado até você retomar.'
+                      : queueClosed
+                        ? 'Fila fechada — entradas encerradas. Você ainda pode chamar quem já está na espera.'
+                        : 'Inicie o dia de atendimento chamando o primeiro cliente da lista.'}
                 </p>
-                {waiting.length > 0 ? (
+                {waiting.length > 0 && !queuePaused ? (
                   <AdminButton onClick={handleStartNext} disabled={working}>
                     <Play className="size-4" /> Chamar Primeiro Cliente
                   </AdminButton>
@@ -664,7 +837,8 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            disabled={index === 0}
+                            disabled={index === 0 || queueClosed}
+                            title={queueClosed ? 'Reordenar só com a fila aberta.' : 'Subir na fila'}
                             onClick={() => handleReorder(entry.id, index)}
                             className="rounded-lg border border-indigo-100 p-1.5 text-indigo-600 disabled:opacity-30 dark:border-indigo-900/40 dark:text-indigo-400"
                           >
@@ -672,7 +846,8 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
                           </button>
                           <button
                             type="button"
-                            disabled={index === waiting.length - 1}
+                            disabled={index === waiting.length - 1 || queueClosed}
+                            title={queueClosed ? 'Reordenar só com a fila aberta.' : 'Descer na fila'}
                             onClick={() => handleReorder(entry.id, index + 2)}
                             className="rounded-lg border border-indigo-100 p-1.5 text-indigo-600 disabled:opacity-30 dark:border-indigo-900/40 dark:text-indigo-400"
                           >
@@ -752,10 +927,14 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
           }}
           onSuccess={async () => {
             if (checkoutAction === 'completeAndNext' && session?.id) {
-              try {
-                await startNextInQueue(session.id)
-              } catch {
-                /* payment ok */
+              if (session.paused) {
+                setError('Pagamento registrado. A fila está pausada, então o próximo não foi chamado.')
+              } else {
+                try {
+                  await startNextInQueue(session.id)
+                } catch {
+                  /* payment ok */
+                }
               }
             }
             await loadSession(selectedProf)

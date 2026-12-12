@@ -12,6 +12,7 @@ type Props = {
   onOpenProfile?: () => void
   salonSlug?: string
   subscriberName?: string | null
+  onOpenPlans?: () => void
 }
 
 export function ClientTopBar({
@@ -23,10 +24,11 @@ export function ClientTopBar({
   onOpenProfile,
   salonSlug,
   subscriberName,
+  onOpenPlans,
 }: Props) {
   return (
     <div
-      className={`sticky top-0 z-40 -mx-4 mb-6 flex items-center justify-between border-b px-4 py-3.5 backdrop-blur-md sm:-mx-6 sm:px-6 ${
+      className={`sticky top-0 z-40 -mx-4 mb-6 flex flex-wrap items-center justify-between gap-y-2 border-b px-4 py-3.5 backdrop-blur-md sm:-mx-6 sm:px-6 ${
         isDark
           ? 'border-white/10 bg-[#0b0d0e]/95'
           : 'border-slate-200 bg-white/90'
@@ -74,7 +76,21 @@ export function ClientTopBar({
           </div>
         )}
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3">
+        {onOpenPlans ? (
+          <button
+            type="button"
+            onClick={onOpenPlans}
+            className="cursor-pointer rounded-md border border-solid px-3 py-1.5 text-[10px] font-black uppercase tracking-wider transition-all"
+            style={{
+              borderColor: brandColor,
+              color: brandColor,
+              backgroundColor: `${brandColor}18`,
+            }}
+          >
+            Assinaturas
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={onToggleTheme}

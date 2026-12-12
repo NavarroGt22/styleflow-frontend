@@ -5,7 +5,7 @@ import { Users } from 'lucide-react'
 import { PRODUCT_NAME_UPPER } from '@/lib/brand'
 import { QueuePanel } from './QueuePanel'
 import { QueueProfessionalTabs } from './QueueProfessionalTabs'
-import type { QueueSession } from './types'
+import { queueClientStatus, type QueueSession } from './types'
 
 type Props = {
   queues: QueueSession[]
@@ -53,6 +53,7 @@ export function DynamicQueueSection({
   }, [queues, currentUser, selectedSessionId])
 
   const selectedQueue = queues.find((q) => q.sessionId === selectedSessionId)
+  const selectedStatus = selectedQueue ? queueClientStatus(selectedQueue) : null
 
   return (
     <div className="space-y-8">
@@ -69,6 +70,11 @@ export function DynamicQueueSection({
         <p className="mt-2 max-w-lg text-sm text-slate-500 dark:text-slate-400">
           Veja quem está sendo atendido e os próximos da fila em tempo real.
         </p>
+        {selectedStatus ? (
+          <p className="mt-3 max-w-lg rounded-xl border border-amber-500/40 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+            {selectedStatus.title}. {selectedStatus.detail}
+          </p>
+        ) : null}
       </header>
 
       {queues.length === 0 ? (

@@ -1736,6 +1736,7 @@ export default function PublicSalonPage() {
             onToggleTheme={() => setIsDark(!isDark)}
             onLogout={handleLogout}
             onOpenProfile={() => setProfileOpen(true)}
+            onOpenPlans={() => setPlansOpen(true)}
             salonSlug={salonSlug}
             subscriberName={mySubscription?.name}
           />
@@ -2898,6 +2899,7 @@ export default function PublicSalonPage() {
           onToggleTheme={() => setIsDark(!isDark)}
           onLogout={handleLogout}
           onOpenProfile={() => setProfileOpen(true)}
+          onOpenPlans={() => setPlansOpen(true)}
           salonSlug={salonSlug}
           subscriberName={mySubscription?.name}
         />

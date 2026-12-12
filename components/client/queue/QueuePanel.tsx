@@ -5,7 +5,7 @@ import { Clock, Users } from 'lucide-react'
 import { computeQueueWaitMinutes } from '@/lib/client/queue-wait'
 import { QueueActiveBlock } from './QueueActiveBlock'
 import { QueueEntryCard } from './QueueEntryCard'
-import type { QueueSession } from './types'
+import { queueClientStatus, type QueueSession } from './types'
 
 type Props = {
   queue: QueueSession
@@ -46,8 +46,17 @@ export function QueuePanel({
     ? waitingEntries.findIndex((e) => e.isCurrentUser)
     : -1
 
+  const status = queueClientStatus(queue)
+  const acceptsEntries = !status
+
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-white/5 dark:bg-[#2a2622]">
+      {status ? (
+        <div className="border-b border-amber-500/30 bg-amber-50 px-6 py-3 text-sm font-semibold text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-100">
+          <p className="font-black">{status.title}</p>
+          <p className="mt-0.5 text-xs font-medium">{status.detail}</p>
+        </div>
+      ) : null}
       <div className="flex flex-col gap-4 border-b border-slate-100 p-6 dark:border-white/5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
@@ -107,6 +116,10 @@ export function QueuePanel({
                 Sair da Fila
               </button>
             </div>
+          ) : !acceptsEntries ? (
+            <span className="rounded-xl border border-amber-500/40 bg-amber-50 px-4 py-2 text-xs font-black uppercase tracking-wider text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+              {status.title}
+            </span>
           ) : currentUser ? (
             <button
               type="button"
@@ -139,7 +152,9 @@ export function QueuePanel({
 
           {waitingEntries.length === 0 ? (
             <p className="pl-3 text-sm font-medium italic text-slate-500 dark:text-slate-400">
-              A fila está vazia. Seja o próximo!
+              {status
+                ? status.detail
+                : 'A fila está vazia. Seja o próximo!'}
             </p>
           ) : (
             <div className="grid grid-cols-1 gap-2.5">

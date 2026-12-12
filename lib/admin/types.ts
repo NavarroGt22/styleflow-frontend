@@ -94,11 +94,12 @@ export type Appointment = {
   startTime: string
   endTime?: string | null
   professionalId?: string
+  customerId?: string | null
   couponId?: string | null
   discountPercent?: number | null
   discountAmount?: number | null
   quotedPrice?: number | null
-  customer?: { user?: { name?: string; phone?: string } }
+  customer?: { id?: string; user?: { name?: string; phone?: string } }
   service?: { name?: string; price?: number }
   /** Itens do atendimento (multi-serviço). Legado pode vir vazio. */
   items?: Array<{
@@ -433,11 +434,34 @@ export type ProfessionalWhatsAppUpdate = {
   autoMsgQueueCalledEnabled?: boolean | null
 }
 
+export type QueuePauseAppointment = {
+  id: string
+  status: string
+  createdAt: string
+  startTime?: string | null
+  endTime?: string | null
+}
+
+/** Resposta de POST /queue/:sessionId/(close|reopen|pause|resume). */
+export type QueueControlState = {
+  message: string
+  sessionId: string
+  isOpen: boolean
+  paused: boolean
+  pausedAt: string | null
+  pauseAppointmentId: string | null
+  pauseAppointment: QueuePauseAppointment | null
+}
+
 export type QueueSession = {
   id: string
   status?: string
   date: string
   isOpen?: boolean
+  paused?: boolean
+  pausedAt?: string | null
+  pauseAppointmentId?: string | null
+  pauseAppointment?: QueuePauseAppointment | null
   entries?: QueueEntry[]
   professional?: { user?: { name?: string } }
   recentWhatsAppDispatches?: QueueWhatsAppDispatch[]

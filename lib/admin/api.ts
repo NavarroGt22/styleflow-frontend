@@ -14,6 +14,7 @@ import type {
   Professional,
   ProfessionalWhatsAppMine,
   ProfessionalWhatsAppUpdate,
+  QueueControlState,
   QueueSession,
   SalonSettings,
   Service,
@@ -520,6 +521,30 @@ export async function addWalkInToQueue(
     body: JSON.stringify(payload),
   })
   await parseJson(response)
+}
+
+async function postQueueControl(
+  sessionId: string,
+  action: 'close' | 'reopen' | 'pause' | 'resume',
+): Promise<QueueControlState> {
+  const response = await authFetch(`/queue/${sessionId}/${action}`, { method: 'POST' })
+  return parseJson(response)
+}
+
+export function closeQueueSession(sessionId: string): Promise<QueueControlState> {
+  return postQueueControl(sessionId, 'close')
+}
+
+export function reopenQueueSession(sessionId: string): Promise<QueueControlState> {
+  return postQueueControl(sessionId, 'reopen')
+}
+
+export function pauseQueueSession(sessionId: string): Promise<QueueControlState> {
+  return postQueueControl(sessionId, 'pause')
+}
+
+export function resumeQueueSession(sessionId: string): Promise<QueueControlState> {
+  return postQueueControl(sessionId, 'resume')
 }
 
 export async function fetchSalon(salonId: string): Promise<SalonSettings> {
