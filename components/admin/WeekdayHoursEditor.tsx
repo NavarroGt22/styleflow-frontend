@@ -23,6 +23,7 @@ export const DEFAULT_CLOSED_DAY_MESSAGE =
   'Neste dia o barbeiro está de folga. Escolha outro dia para o corte.'
 
 const SLOT_INTERVALS = [5, 10, 15, 20, 25, 30, 60] as const
+const PREP_OPTIONS = [0, 5, 10, 15, 20, 25, 30, 60] as const
 
 export type PrepTimeDraft = {
   id: string
@@ -164,15 +165,21 @@ export default function WeekdayHoursEditor({
                       <label className={`mb-1 block text-[10px] font-semibold uppercase tracking-wide ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
                         {professional.name}
                       </label>
-                      <input
-                        type="number"
-                        min="0"
-                        max="240"
-                        inputMode="numeric"
-                        value={professional.prepMinutes}
+                      <select
+                        value={
+                          PREP_OPTIONS.includes(Number(professional.prepMinutes) as (typeof PREP_OPTIONS)[number])
+                            ? professional.prepMinutes
+                            : '0'
+                        }
                         onChange={(e) => onChangePrepMinutes(professional.id, e.target.value)}
                         className={inputClass(lightMode)}
-                      />
+                      >
+                        {PREP_OPTIONS.map((minutes) => (
+                          <option key={minutes} value={minutes}>
+                            {minutes === 0 ? 'Sem preparação' : `${minutes} minutos`}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   ))}
                 </div>

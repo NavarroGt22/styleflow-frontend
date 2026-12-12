@@ -34,6 +34,7 @@ const emptyForm = {
 
 export default function AdminServicesTab({ salonId, lightMode = false }: AdminTabProps) {
   const [query, setQuery] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState<string>('all')
   const [services, setServices] = useState<Service[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -67,10 +68,26 @@ export default function AdminServicesTab({ salonId, lightMode = false }: AdminTa
     load()
   }, [salonId])
 
-  const filtered = useMemo(
-    () => services.filter((s) => `${s.name} ${s.category}`.toLowerCase().includes(query.toLowerCase())),
-    [services, query],
-  )
+  const categoryOptions = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const service of services) {
+      const key = (service.category || 'Geral').trim() || 'Geral'
+      counts.set(key, (counts.get(key) || 0) + 1)
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'))
+      .map(([name, count]) => ({ name, count }))
+  }, [services])
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return services.filter((s) => {
+      const category = (s.category || 'Geral').trim() || 'Geral'
+      if (categoryFilter !== 'all' && category !== categoryFilter) return false
+      if (!q) return true
+      return `${s.name} ${s.category}`.toLowerCase().includes(q)
+    })
+  }, [services, query, categoryFilter])
 
   function openCreate() {
     setEditing(null)
@@ -203,6 +220,42 @@ export default function AdminServicesTab({ salonId, lightMode = false }: AdminTa
         </AdminButton>
       </div>
 
+      {!loading && services.length > 0 ? (
+        <div className="mb-5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setCategoryFilter('all')}
+            className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+              categoryFilter === 'all'
+                ? 'border-transparent text-slate-900'
+                : lightMode
+                  ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  : 'border-slate-600 text-slate-300 hover:bg-slate-800'
+            }`}
+            style={categoryFilter === 'all' ? { backgroundColor: 'var(--brand, #d5a85c)' } : undefined}
+          >
+            Todos ({services.length})
+          </button>
+          {categoryOptions.map((cat) => (
+            <button
+              key={cat.name}
+              type="button"
+              onClick={() => setCategoryFilter(cat.name)}
+              className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+                categoryFilter === cat.name
+                  ? 'border-transparent text-slate-900'
+                  : lightMode
+                    ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    : 'border-slate-600 text-slate-300 hover:bg-slate-800'
+              }`}
+              style={categoryFilter === cat.name ? { backgroundColor: 'var(--brand, #d5a85c)' } : undefined}
+            >
+              {cat.name} ({cat.count})
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {error ? (
         <div className="mb-4">
           <AdminError message={error} />
@@ -305,7 +358,14 @@ export default function AdminServicesTab({ salonId, lightMode = false }: AdminTa
           ))}
         </div>
       ) : (
-        <AdminEmpty lightMode={lightMode} text="Nenhum serviço cadastrado." />
+        <AdminEmpty
+          lightMode={lightMode}
+          text={
+            services.length
+              ? 'Nenhum serviço nesta categoria ou busca.'
+              : 'Nenhum serviço cadastrado.'
+          }
+        />
       )}
 
       {deleteTarget ? (

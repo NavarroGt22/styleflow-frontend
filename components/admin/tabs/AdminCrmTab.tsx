@@ -1,13 +1,15 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { BriefcaseBusiness, Megaphone, MessageCircle, Webhook } from 'lucide-react'
+import { BriefcaseBusiness, FileText, Megaphone, MessageCircle, Send, Webhook } from 'lucide-react'
 import { getSessionUser } from '@/lib/auth'
 import type { AdminTabProps } from '@/lib/admin/types'
 import AdminMarketingTab from './AdminMarketingTab'
+import AdminMessageTemplatesPanel from './AdminMessageTemplatesPanel'
 import AdminMyWhatsAppTab from './AdminMyWhatsAppTab'
+import AdminWhatsAppDispatchesPanel from './AdminWhatsAppDispatchesPanel'
 
-type CrmSubTab = 'marketing' | 'webhook' | 'meu-whatsapp'
+type CrmSubTab = 'modelos' | 'marketing' | 'disparos' | 'webhook' | 'meu-whatsapp'
 
 export default function AdminCrmTab(props: AdminTabProps & { salonSlug?: string }) {
   const lightMode = props.lightMode
@@ -22,31 +24,38 @@ export default function AdminCrmTab(props: AdminTabProps & { salonSlug?: string 
     const items: { id: CrmSubTab; label: string; icon: typeof Megaphone }[] = []
     if (isOwner) {
       items.push(
-        { id: 'marketing', label: 'Marketing', icon: Megaphone },
+        { id: 'modelos', label: 'Modelos', icon: FileText },
+        { id: 'marketing', label: 'Campanhas', icon: Megaphone },
+        { id: 'disparos', label: 'Disparos', icon: Send },
         { id: 'webhook', label: 'Webhook', icon: Webhook },
       )
-    }
-    if (canOpenMyWhatsApp) {
+    } else if (canOpenMyWhatsApp) {
+      // Profissional: WhatsApp fica na própria aba (dono vê dentro do Webhook)
       items.push({ id: 'meu-whatsapp', label: 'WhatsApp', icon: MessageCircle })
     }
     return items
   }, [isOwner, canOpenMyWhatsApp])
 
   const [crmSubTab, setCrmSubTab] = useState<CrmSubTab>(() =>
-    isOwner ? 'marketing' : 'meu-whatsapp',
+    isOwner ? 'modelos' : 'meu-whatsapp',
   )
 
   const activeSubTab = subTabs.some((t) => t.id === crmSubTab)
     ? crmSubTab
     : subTabs[0]?.id ?? 'meu-whatsapp'
 
+  const brandActive = 'text-white shadow-md'
+  const brandStyle = {
+    background: 'var(--brand, #d5a85c)',
+    boxShadow: '0 4px 14px color-mix(in srgb, var(--brand, #d5a85c) 28%, transparent)',
+  }
+
   return (
     <div className="space-y-4 sm:space-y-5">
       <div className="flex items-start gap-3">
         <div
-          className={`grid size-10 place-items-center rounded-xl ${
-            lightMode ? 'bg-indigo-50 text-indigo-700' : 'bg-indigo-950/40 text-indigo-300'
-          }`}
+          className="grid size-10 place-items-center rounded-xl text-white"
+          style={{ background: 'var(--brand, #d5a85c)' }}
         >
           <BriefcaseBusiness className="size-5" />
         </div>
@@ -56,7 +65,7 @@ export default function AdminCrmTab(props: AdminTabProps & { salonSlug?: string 
           </h3>
           <p className={`mt-1 text-xs sm:text-sm ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
             {isOwner
-              ? 'Marketing, webhook n8n/Evolution e o WhatsApp do seu perfil profissional.'
+              ? 'Modelos, campanhas, disparos e conexão (webhook + WhatsApp).'
               : 'WhatsApp do seu perfil — instance e preferências do remetente.'}
           </p>
         </div>
@@ -74,11 +83,12 @@ export default function AdminCrmTab(props: AdminTabProps & { salonSlug?: string 
                 onClick={() => setCrmSubTab(tab.id)}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
                   active
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25'
+                    ? brandActive
                     : lightMode
                       ? 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                       : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                 }`}
+                style={active ? brandStyle : undefined}
               >
                 <Icon className="size-3.5" />
                 {tab.label}
@@ -90,12 +100,17 @@ export default function AdminCrmTab(props: AdminTabProps & { salonSlug?: string 
 
       {activeSubTab === 'meu-whatsapp' ? (
         <AdminMyWhatsAppTab {...props} embedded />
+      ) : activeSubTab === 'disparos' ? (
+        <AdminWhatsAppDispatchesPanel salonId={props.salonId} lightMode={lightMode} />
+      ) : activeSubTab === 'modelos' ? (
+        <AdminMessageTemplatesPanel salonId={props.salonId} lightMode={lightMode} />
+      ) : activeSubTab === 'webhook' ? (
+        <div className="space-y-4 sm:space-y-5">
+          <AdminMarketingTab {...props} crmPanel="webhook" hideOuterHeader />
+          {canOpenMyWhatsApp ? <AdminMyWhatsAppTab {...props} embedded /> : null}
+        </div>
       ) : (
-        <AdminMarketingTab
-          {...props}
-          crmPanel={activeSubTab === 'webhook' ? 'webhook' : 'marketing'}
-          hideOuterHeader
-        />
+        <AdminMarketingTab {...props} crmPanel="marketing" hideOuterHeader />
       )}
     </div>
   )

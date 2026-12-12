@@ -657,7 +657,11 @@ export default function AdminDashboard({
                   <AdminCancelledTab salonId={resolvedSalonId} lightMode={lightMode} />
                 )}
                 {activeTab === 'clientes' && canRenderTab('clientes') && (
-                  <AdminClientsTab salonId={resolvedSalonId} lightMode={lightMode} />
+                  <AdminClientsTab
+                    salonId={resolvedSalonId}
+                    lightMode={lightMode}
+                    onNavigateTab={handleNavigateTab}
+                  />
                 )}
                 {activeTab === 'financeiro' && canRenderTab('financeiro') && (
                   <AdminFinancialTab salonId={resolvedSalonId} lightMode={lightMode} />

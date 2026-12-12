@@ -611,6 +611,39 @@ export async function broadcastSalonWhatsApp(
   return parseJson(response)
 }
 
+export type WhatsAppDispatchRow = {
+  id: string
+  source: 'GENERAL' | 'QUEUE'
+  event: string
+  eventLabel: string
+  ok: boolean
+  reason: string | null
+  toPhoneMasked: string | null
+  senderInstance: string | null
+  senderSource: string | null
+  waitingPosition: number | null
+  createdAt: string
+}
+
+export type WhatsAppDispatchesResponse = {
+  dispatches: WhatsAppDispatchRow[]
+  summary: { total: number; failed: number; ok: number }
+}
+
+export async function fetchSalonWhatsAppDispatches(
+  salonId: string,
+  opts?: { limit?: number; onlyFailures?: boolean },
+): Promise<WhatsAppDispatchesResponse> {
+  const params = new URLSearchParams()
+  if (opts?.limit != null) params.set('limit', String(opts.limit))
+  if (opts?.onlyFailures) params.set('onlyFailures', '1')
+  const qs = params.toString()
+  const response = await authFetch(
+    `/establishments/${salonId}/whatsapp/dispatches${qs ? `?${qs}` : ''}`,
+  )
+  return parseJson(response)
+}
+
 export type EvolutionWhatsAppStatus = {
   configured: boolean
   connected: boolean

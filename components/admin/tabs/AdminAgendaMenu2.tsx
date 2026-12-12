@@ -31,7 +31,7 @@ const SCROLL_HIDE =
 
 type ViewMode = 'day' | 'week'
 
-const ACCENT = '#0f6b4c'
+const ACCENT = 'var(--brand, #d5a85c)'
 const DAY_HOURS = Array.from({ length: 11 }, (_, i) => 8 + i) // 08–18
 const WEEK_HOURS = Array.from({ length: 9 }, (_, i) => 9 + i) // 09–17
 const PRO_COLORS = ['#0d9488', '#7c3aed', '#2563eb', '#c2410c', '#0891b2', '#be185d']

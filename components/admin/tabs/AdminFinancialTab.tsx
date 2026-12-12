@@ -4,11 +4,10 @@ import {
   CalendarDays,
   ChevronDown,
   Download,
-  FileText,
-  RefreshCw,
+  Lock,
   Scissors,
   ShoppingCart,
-  Undo2,
+  Wallet,
   X,
 } from 'lucide-react'
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -23,7 +22,7 @@ import {
   sectionClass,
 } from '../ui/AdminUi'
 import { useConfirm, type ConfirmOptions } from '../ui/useConfirm'
-import FinancialDailyChart from '../FinancialDailyChart'
+import AdminFinancialOverview from '../financial/AdminFinancialOverview'
 import { getSessionUser } from '@/lib/auth'
 import type {
   AdminTabProps,
@@ -451,10 +450,15 @@ export default function AdminFinancialTab({ salonId, lightMode = false }: AdminT
               className={`min-h-10 rounded-lg px-3 py-2 text-sm font-bold transition ${
                 view === item.id
                   ? lightMode
-                    ? 'bg-white text-indigo-600 shadow-sm'
+                    ? 'bg-white shadow-sm'
                     : 'bg-slate-700 text-white shadow-sm'
                   : muted
               }`}
+              style={
+                view === item.id && lightMode
+                  ? { color: 'var(--brand, #008744)' }
+                  : undefined
+              }
             >
               {item.label}
             </button>
@@ -464,303 +468,52 @@ export default function AdminFinancialTab({ salonId, lightMode = false }: AdminT
 
       {!isOwner || view === 'faturamento' ? (
         <>
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <p className={`text-xs font-semibold uppercase tracking-wide ${muted}`}>Analisar</p>
-              <h3 className={`text-2xl font-bold tracking-tight ${title}`}>Faturamento</h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => loadReports({ silent: true })}
-              className={`shrink-0 text-right text-[10px] font-semibold leading-tight ${muted}`}
-              title="Tocar para atualizar agora"
-            >
-              <RefreshCw className="ml-auto mb-0.5 size-3.5" />
-              {updatedAt
-                ? `Atualizado ${updatedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
-                : 'Atualizar'}
-            </button>
-          </div>
-
-          <div className="-mx-1 flex gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1 scrollbar-none [-webkit-overflow-scrolling:touch]">
-            {months.map((month) => {
-              const selected = monthKey === month.key && !customRange
-              return (
-                <button
-                  key={month.key}
-                  type="button"
-                  onClick={() => {
-                    setMonthKey(month.key)
-                    setCustomRange(null)
-                  }}
-                  className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold uppercase tracking-wide transition ${
-                    selected
-                      ? 'text-white shadow-md'
-                      : lightMode
-                        ? 'border border-slate-200 text-slate-600'
-                        : 'border border-slate-600 text-slate-300'
-                  }`}
-                  style={selected ? { backgroundColor: 'var(--brand, #d5a85c)' } : undefined}
-                >
-                  {month.label}
-                </button>
-              )
-            })}
-          </div>
-
           {reportError ? <AdminError message={reportError} /> : null}
-
           {reportLoading ? (
-            <AdminLoading lightMode={lightMode} text="Carregando faturamento..." />
+            <AdminLoading lightMode={lightMode} text="Carregando financeiro..." />
           ) : summary ? (
-            <>
-              <div className="mb-1 flex flex-wrap gap-2">
-                {faturamentoPresets.map((preset) => {
-                  const selected = activeFaturamentoPreset === preset.id
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        const range = preset.range()
-                        if (!range) {
-                          setCustomRange(null)
-                          setMonthKey(today.slice(0, 7))
-                          return
-                        }
-                        setCustomRange(range)
-                        setMonthKey(range.to.slice(0, 7))
-                      }}
-                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                        selected
-                          ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
-                          : lightMode
-                            ? 'border-slate-200 text-slate-600'
-                            : 'border-slate-600 text-slate-300'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  )
-                })}
-              </div>
-
-              <div className={`rounded-2xl border p-4 ${cardBorder}`}>
-                <div className="mb-3 flex items-start justify-between gap-3">
-                  <p className={`text-[10px] font-bold uppercase tracking-[0.14em] ${muted}`}>
-                    Balanço serviços
-                  </p>
-                  {isOwner ? (
-                    <button
-                      type="button"
-                      onClick={() => setProfessionalPickerOpen(true)}
-                      className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide ${muted}`}
-                    >
-                      {scopeLabel} <ChevronDown className="size-3.5" />
-                    </button>
-                  ) : null}
-                </div>
-
-                <p className={`text-3xl font-black ${title}`}>{money(summary.services.net)}</p>
-                <p className={`mt-1 text-xs ${muted}`}>
-                  {summary.services.commissionRate != null
-                    ? `(com. ${summary.services.commissionRate}%) | `
-                    : ''}
-                  Valor bruto: {money(summary.services.gross)}
-                </p>
-                <p className={`mt-0.5 text-sm font-bold ${title}`}>
-                  {summary.services.appointments} atendimento{summary.services.appointments === 1 ? '' : 's'}
-                </p>
-                <p className={`mt-1 text-[11px] ${muted}`}>
-                  Período: {periodLabel(summary.period.from, summary.period.to)}
-                </p>
-
-                {daily ? (
-                  <div className="mt-4">
-                    <FinancialDailyChart
-                      days={daily.days}
-                      lightMode={lightMode}
-                      alignToDay={chartAlignDay}
-                      daysAhead={7}
-                    />
-                  </div>
-                ) : null}
-
-                <div className={`mt-3 grid grid-cols-2 gap-2 border-t pt-3 text-xs ${lightMode ? 'border-slate-200' : 'border-slate-700'}`}>
-                  <div>
-                    <p className={muted}>N/P — produtos</p>
-                    <p className={`font-bold ${title}`}>{money(summary.products.revenue)}</p>
-                  </div>
-                  <div>
-                    <p className={muted}>Comissões</p>
-                    <p className={`font-bold ${title}`}>{money(summary.services.commission)}</p>
-                  </div>
-                </div>
-
-                {!scopedProfessionalId ? (
-                  <div className={`mt-3 rounded-xl border px-3 py-3 ${lightMode ? 'border-slate-200 bg-slate-50' : 'border-slate-600 bg-[#142035]'}`}>
-                    <p className={`text-[10px] font-bold uppercase tracking-[0.14em] ${muted}`}>Assinaturas</p>
-                    <p className={`mt-1 text-2xl font-black ${title}`}>{money(summary.subscriptions?.net || 0)}</p>
-                    <p className={`mt-1 text-xs ${muted}`}>
-                      Lucro no período, depois da taxa do Mercado Pago. Bruto {money(summary.subscriptions?.gross || 0)}
-                      {(summary.subscriptions?.gatewayFees || 0) > 0
-                        ? ` · taxas ${money(summary.subscriptions?.gatewayFees || 0)}`
-                        : ''}
-                      {' · '}
-                      {summary.subscriptions?.count || 0} pagamento{(summary.subscriptions?.count || 0) === 1 ? '' : 's'}
-                    </p>
-                  </div>
-                ) : null}
-
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setFilterOpen(true)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[10px] font-bold uppercase tracking-wide ${
-                      lightMode ? 'border-slate-200 text-slate-600' : 'border-slate-600 text-slate-300'
-                    }`}
-                  >
-                    <CalendarDays className="size-3.5" />
-                    Filtro: {customRange ? periodLabel(customRange.from, customRange.to) : 'mês'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRefundDialogOpen(true)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[10px] font-bold uppercase tracking-wide ${
-                      lightMode ? 'border-slate-200 text-slate-600' : 'border-slate-600 text-slate-300'
-                    }`}
-                  >
-                    <Undo2 className="size-3.5" />
-                    Registrar reembolso realizado
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleGeneratePdf}
-                    disabled={generatingPdf}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-white shadow-md disabled:opacity-60"
-                    style={{ backgroundColor: 'var(--brand, #d5a85c)' }}
-                  >
-                    <FileText className="size-3.5" />
-                    {generatingPdf ? 'Gerando...' : 'Gerar PDF'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={downloadFaturamentoCsv}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[10px] font-bold uppercase tracking-wide ${
-                      lightMode ? 'border-slate-200 text-slate-600' : 'border-slate-600 text-slate-300'
-                    }`}
-                  >
-                    Gerar CSV
-                  </button>
-                </div>
-              </div>
-
-              {summary.cash ? (
-                <div className={`rounded-2xl border p-4 ${cardBorder}`}>
-                  <div className="mb-3">
-                    <h4 className={`text-[10px] font-bold uppercase tracking-[0.14em] ${muted}`}>
-                      Caixa do período
-                    </h4>
-                    <p className={`mt-1 text-xs ${muted}`}>
-                      Movimentos por data da devolução/recebimento. Recebido não é lucro — taxas gateway ficam no balanço de serviços.
-                    </p>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                    <AdminStat lightMode={lightMode} label="Recebido" value={money(summary.cash.totalReceived)} />
-                    <AdminStat
-                      lightMode={lightMode}
-                      label="Reembolsos"
-                      value={money(summary.cash.refundsSum)}
-                      tone="danger"
-                    />
-                    <AdminStat
-                      lightMode={lightMode}
-                      label="Recebido − reembolsos"
-                      value={money(summary.cash.receivedMinusRefunds)}
-                    />
-                    <AdminStat lightMode={lightMode} label="Parciais" value={String(summary.cash.partialCount)} />
-                    <AdminStat
-                      lightMode={lightMode}
-                      label="Saldo em aberto"
-                      value={money(summary.cash.activeBalanceDue)}
-                    />
-                  </div>
-                </div>
-              ) : null}
-
-              <div className={`rounded-2xl border p-4 ${cardBorder}`}>
-                <h4 className={`mb-3 text-[10px] font-bold uppercase tracking-[0.14em] ${muted}`}>
-                  Serviços realizados
-                </h4>
-                {servicesReport?.services.length ? (
-                  <>
-                    <div className="-mx-1 flex gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1 scrollbar-none [-webkit-overflow-scrolling:touch]">
-                      {servicesReport.services.map((row) => (
-                        <div
-                          key={`${row.serviceId ?? row.name}-${row.professionalId ?? 'all'}`}
-                          className={`w-36 shrink-0 rounded-xl border p-3 ${
-                            lightMode ? 'border-slate-200 bg-slate-50' : 'border-slate-600 bg-[#142035]'
-                          }`}
-                        >
-                          <p className="text-2xl font-black" style={{ color: 'var(--brand, #d5a85c)' }}>
-                            {row.count}
-                          </p>
-                          <p className={`mt-1 truncate text-xs font-semibold ${title}`} title={row.name}>
-                            {row.name}
-                          </p>
-                          {row.professionalName ? (
-                            <p className={`truncate text-[10px] font-medium ${muted}`} title={row.professionalName}>
-                              {row.professionalName}
-                            </p>
-                          ) : null}
-                          <p className={`text-[10px] ${muted}`}>{money(row.gross)}</p>
-                        </div>
-                      ))}
-                    </div>
-
-                    {servicesReport.byProfessional && servicesReport.byProfessional.length > 0 ? (
-                      <div className={`mt-4 border-t pt-3 ${lightMode ? 'border-slate-200' : 'border-slate-700'}`}>
-                        <p className={`mb-2 text-[10px] font-bold uppercase tracking-[0.14em] ${muted}`}>
-                          Por barbeiro
-                        </p>
-                        <div className="space-y-1.5">
-                          {servicesReport.byProfessional.map((row) => (
-                            <div key={row.professionalId} className="flex items-center justify-between text-sm">
-                              <span className={lightMode ? 'text-slate-700' : 'text-slate-300'}>{row.name}</span>
-                              <span className={`font-bold ${title}`}>
-                                {row.count} · {money(row.gross)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {servicesReport.categories.length ? (
-                      <div className={`mt-4 border-t pt-3 ${lightMode ? 'border-slate-200' : 'border-slate-700'}`}>
-                        <p className={`mb-2 text-[10px] font-bold uppercase tracking-[0.14em] ${muted}`}>
-                          Por categoria
-                        </p>
-                        <div className="space-y-1.5">
-                          {servicesReport.categories.map((row) => (
-                            <div key={row.category} className="flex items-center justify-between text-sm">
-                              <span className={lightMode ? 'text-slate-700' : 'text-slate-300'}>
-                                {row.category}
-                              </span>
-                              <span className={`font-bold ${title}`}>
-                                {row.count} · {money(row.gross)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-                  </>
-                ) : (
-                  <AdminEmpty lightMode={lightMode} text="Nenhum serviço concluído no período." />
-                )}
-              </div>
-            </>
+            <AdminFinancialOverview
+              lightMode={lightMode}
+              summary={summary}
+              daily={daily}
+              servicesReport={servicesReport}
+              scopeLabel={scopeLabel}
+              periodLabel={periodLabel(summary.period.from, summary.period.to)}
+              chartAlignDay={chartAlignDay}
+              updatedAt={updatedAt}
+              generatingPdf={generatingPdf}
+              isOwner={isOwner}
+              onRefresh={() => void loadReports({ silent: true })}
+              onExportCsv={downloadFaturamentoCsv}
+              onExportPdf={() => void handleGeneratePdf()}
+              onRefund={() => setRefundDialogOpen(true)}
+              onOpenProfessionalPicker={isOwner ? () => setProfessionalPickerOpen(true) : undefined}
+              onOpenDateFilter={() => setFilterOpen(true)}
+              presets={faturamentoPresets.map((preset) => ({
+                id: preset.id,
+                label: preset.label,
+                selected: activeFaturamentoPreset === preset.id,
+                onSelect: () => {
+                  const range = preset.range()
+                  if (!range) {
+                    setCustomRange(null)
+                    setMonthKey(today.slice(0, 7))
+                    return
+                  }
+                  setCustomRange(range)
+                  setMonthKey(range.to.slice(0, 7))
+                },
+              }))}
+              months={months.map((month) => ({
+                key: month.key,
+                label: month.label,
+                selected: monthKey === month.key && !customRange,
+                onSelect: () => {
+                  setMonthKey(month.key)
+                  setCustomRange(null)
+                },
+              }))}
+            />
           ) : (
             <AdminEmpty lightMode={lightMode} text="Sem dados de faturamento." />
           )}
@@ -1418,26 +1171,59 @@ function CashRegisterPanel({
     }
   }
 
+  const entradas = useMemo(
+    () => (data?.recentRecords || []).filter((r) => !r.isExpense).reduce((s, r) => s + (Number(r.amount) || 0), 0),
+    [data],
+  )
+  const saidas = useMemo(
+    () => (data?.recentRecords || []).filter((r) => r.isExpense).reduce((s, r) => s + (Number(r.amount) || 0), 0),
+    [data],
+  )
+  const brandChip = {
+    borderColor: 'var(--brand, #008744)',
+    background: 'color-mix(in srgb, var(--brand, #008744) 14%, transparent)',
+    color: 'var(--brand, #008744)',
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h3 className={`text-lg font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
-            Fechamento de Caixa Diário
-          </h3>
-          <p className={`mt-1 text-sm ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-            O dia fecha sozinho na virada. Use aqui para adiantar o fechamento ou baixar o CSV.
-          </p>
+        <div className="flex items-start gap-3">
+          <div
+            className="grid size-10 place-items-center rounded-xl text-white"
+            style={{ background: 'var(--brand, #008744)' }}
+          >
+            <Wallet className="size-5" />
+          </div>
+          <div>
+            <h3 className={`text-lg font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+              Caixa
+            </h3>
+            <p className={`mt-1 text-sm ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+              Controle abertura, fechamento e movimentações do caixa da barbearia.
+            </p>
+          </div>
         </div>
-        <AdminButton variant="success" onClick={handleClose} disabled={closing || loading}>
-          <Download className="size-4" />
-          {closing ? 'Fechando...' : 'Fechar Caixa & Baixar CSV'}
-        </AdminButton>
+        <div className="flex flex-wrap gap-2">
+          <AdminButton variant="ghost" onClick={downloadCsv} disabled={!data || loading}>
+            <Download className="size-4" />
+            Exportar
+          </AdminButton>
+          <AdminButton
+            variant="success"
+            onClick={handleClose}
+            disabled={closing || loading}
+            className="!bg-[var(--brand,#008744)] hover:!brightness-110"
+          >
+            <Lock className="size-4" />
+            {closing ? 'Fechando...' : 'Fechar caixa'}
+          </AdminButton>
+        </div>
       </div>
 
       <div className={sectionClass(lightMode)}>
         <div className="mb-3 flex items-center gap-2">
-          <CalendarDays className="size-4 text-indigo-400" />
+          <CalendarDays className="size-4" style={{ color: 'var(--brand, #008744)' }} />
           <h4 className={`text-sm font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>Período</h4>
         </div>
         <div className="mb-3 flex flex-wrap gap-2">
@@ -1448,11 +1234,12 @@ function CashRegisterPanel({
               onClick={() => setPeriod(item.id)}
               className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                 period === item.id
-                  ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
+                  ? ''
                   : lightMode
                     ? 'border-slate-200 text-slate-600'
                     : 'border-slate-600 text-slate-300'
               }`}
+              style={period === item.id ? brandChip : undefined}
             >
               {item.label}
             </button>
@@ -1462,11 +1249,12 @@ function CashRegisterPanel({
             onClick={() => setPeriod('custom')}
             className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
               period === 'custom'
-                ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
+                ? ''
                 : lightMode
                   ? 'border-slate-200 text-slate-600'
                   : 'border-slate-600 text-slate-300'
             }`}
+            style={period === 'custom' ? brandChip : undefined}
           >
             Personalizado
           </button>
@@ -1506,60 +1294,130 @@ function CashRegisterPanel({
       ) : data ? (
         <div className="grid gap-4 lg:grid-cols-[1.4fr_0.8fr]">
           <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <AdminStat lightMode={lightMode} label="Faturamento Total" value={money(data.totalRevenue)} />
-              <AdminStat lightMode={lightMode} label="Comissões (A Pagar)" value={money(data.totalCommissions)} tone="danger" />
-              <AdminStat lightMode={lightMode} label="Lucro Líquido (Seu)" value={money(data.netProfit)} tone="success" />
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              <AdminStat lightMode={lightMode} label="Saldo / faturamento" value={money(data.totalRevenue)} />
+              <AdminStat lightMode={lightMode} label="Entradas no período" value={money(entradas)} tone="success" />
+              <AdminStat lightMode={lightMode} label="Saídas no período" value={money(saidas)} tone="danger" />
+              <AdminStat lightMode={lightMode} label="Lucro líquido" value={money(data.netProfit)} tone="success" />
               <AdminStat lightMode={lightMode} label="Cortes concluídos" value={String(data.completedCuts ?? 0)} />
             </div>
 
             <div className={sectionClass(lightMode)}>
-              <h4 className={`mb-3 text-sm font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
-                Últimos Lançamentos
-              </h4>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h4 className={`text-sm font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+                  Movimentações do caixa
+                </h4>
+                <span
+                  className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white"
+                  style={{ background: 'var(--brand, #008744)' }}
+                >
+                  Aberto
+                </span>
+              </div>
               {data.recentRecords.length ? (
-                <div className="space-y-2">
-                  {data.recentRecords.slice(0, 20).map((record) => {
-                    const serviceName =
-                      record.appointment?.service?.name ||
-                      record.productSale?.product?.name ||
-                      'Movimentação'
-                    const barberName =
-                      record.appointment?.professional?.user?.name ||
-                      record.productSale?.professional?.user?.name ||
-                      null
-                    const fee = !record.isExpense ? recordGatewayFee(record) : 0
-                    const liquido = !record.isExpense ? recordNetAmount(record) : Number(record.amount) || 0
-                    return (
-                    <div
-                      key={record.id}
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-sm ${
-                        lightMode ? 'border-slate-200' : 'border-slate-600'
-                      }`}
-                    >
-                      <span className={lightMode ? 'text-slate-700' : 'text-slate-300'}>
-                        {serviceName}
-                        {barberName ? (
-                          <span className={`block text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                            {barberName}
-                          </span>
-                        ) : null}
-                        {fee > 0 ? (
-                          <span className={`block text-[10px] ${lightMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                            Taxa MP {money(fee)} · Líquido {money(liquido)}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className={record.isExpense ? 'font-semibold text-rose-500' : 'font-semibold text-emerald-600'}>
-                        {record.isExpense ? '-' : '+'}
-                        {money(record.amount)}
-                      </span>
-                    </div>
-                    )
-                  })}
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-left text-sm">
+                    <thead>
+                      <tr
+                        className={`border-b text-[11px] uppercase tracking-wide ${
+                          lightMode ? 'border-slate-200 text-slate-500' : 'border-slate-700 text-slate-400'
+                        }`}
+                      >
+                        <th className="px-2 py-2 font-semibold">Data</th>
+                        <th className="px-2 py-2 font-semibold">Descrição</th>
+                        <th className="px-2 py-2 font-semibold">Categoria</th>
+                        <th className="px-2 py-2 font-semibold">Pagamento</th>
+                        <th className="px-2 py-2 font-semibold text-right">Valor</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.recentRecords.slice(0, 20).map((record) => {
+                        const isProduct = Boolean(record.productSale)
+                        const isCut = Boolean(record.appointment)
+                        const isSub =
+                          !record.isExpense &&
+                          !record.appointment &&
+                          !record.productSale &&
+                          String(record.description || '').startsWith('Assinatura')
+                        const category = record.isExpense
+                          ? 'Despesa'
+                          : isCut
+                            ? 'Atendimento'
+                            : isProduct
+                              ? 'Produto'
+                              : isSub
+                                ? 'Assinatura'
+                                : 'Entrada'
+                        const catClass =
+                          category === 'Atendimento'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : category === 'Produto'
+                              ? 'bg-sky-50 text-sky-700'
+                              : category === 'Despesa'
+                                ? 'bg-rose-50 text-rose-700'
+                                : 'bg-violet-50 text-violet-700'
+                        const serviceName =
+                          record.appointment?.service?.name ||
+                          record.productSale?.product?.name ||
+                          record.description ||
+                          'Movimentação'
+                        const barberName =
+                          record.appointment?.professional?.user?.name ||
+                          record.productSale?.professional?.user?.name ||
+                          null
+                        return (
+                          <tr
+                            key={record.id}
+                            className={`border-b last:border-0 ${
+                              lightMode ? 'border-slate-100' : 'border-slate-800'
+                            }`}
+                          >
+                            <td
+                              className={`whitespace-nowrap px-2 py-2.5 text-xs ${
+                                lightMode ? 'text-slate-500' : 'text-slate-400'
+                              }`}
+                            >
+                              {new Date(record.createdAt).toLocaleString('pt-BR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </td>
+                            <td className="px-2 py-2.5">
+                              <p className={`font-medium ${lightMode ? 'text-slate-800' : 'text-slate-100'}`}>
+                                {serviceName}
+                              </p>
+                              {barberName ? (
+                                <p className={`text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                                  {barberName}
+                                </p>
+                              ) : null}
+                            </td>
+                            <td className="px-2 py-2.5">
+                              <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${catClass}`}>
+                                {category}
+                              </span>
+                            </td>
+                            <td className={`px-2 py-2.5 text-xs ${lightMode ? 'text-slate-600' : 'text-slate-300'}`}>
+                              {paymentMethodLabel(record.paymentMethod)}
+                            </td>
+                            <td
+                              className={`px-2 py-2.5 text-right font-semibold tabular-nums ${
+                                record.isExpense ? 'text-rose-500' : 'text-emerald-600'
+                              }`}
+                            >
+                              {record.isExpense ? '−' : '+'}
+                              {money(record.amount)}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
                   {data.recentRecords.length > 20 ? (
-                    <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                      Mostrando 20 de {data.recentRecords.length}. O CSV de fechamento inclui todos.
+                    <p className={`mt-2 text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                      Mostrando 20 de {data.recentRecords.length}. O CSV inclui todos.
                     </p>
                   ) : null}
                 </div>
@@ -1571,12 +1429,15 @@ function CashRegisterPanel({
 
           <aside className={sectionClass(lightMode)}>
             <div className="mb-4 flex items-start gap-3">
-              <span className="grid size-10 place-items-center rounded-xl bg-orange-50 text-orange-500">
+              <span
+                className="grid size-10 place-items-center rounded-xl text-white"
+                style={{ background: 'var(--brand, #008744)' }}
+              >
                 <ShoppingCart className="size-5" />
               </span>
               <div>
                 <h4 className={`text-sm font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
-                  Caixa Rápido (PDV)
+                  Caixa rápido (PDV)
                 </h4>
                 <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
                   Venda expressa de balcão
@@ -1649,9 +1510,14 @@ function CashRegisterPanel({
                 </p>
               </div>
 
-              <AdminButton type="submit" variant="warning" disabled={selling || !pos.productId} className="w-full">
+              <AdminButton
+                type="submit"
+                variant="success"
+                disabled={selling || !pos.productId}
+                className="w-full !bg-[var(--brand,#008744)] hover:!brightness-110"
+              >
                 <Scissors className="size-4" />
-                {selling ? 'Confirmando...' : 'Confirmar Venda Rápida'}
+                {selling ? 'Confirmando...' : 'Confirmar venda rápida'}
               </AdminButton>
             </form>
           </aside>

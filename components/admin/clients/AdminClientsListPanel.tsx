@@ -244,25 +244,25 @@ export default function AdminClientsListPanel({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
         {[
           ['Total de clientes', String(customers.length), 'Cadastrados'],
           ['Clientes ativos', String(activeCount), 'Cadastro ativo'],
           ['Assinaturas ativas', String(subCount), 'Planos em dia'],
           ['Prêmios disponíveis', String(customers.reduce((n, c) => n + c.availableRewards.length, 0)), monthLabel],
         ].map(([label, value, hint]) => (
-          <div key={label} className={`rounded-2xl border p-4 shadow-sm ${card}`}>
-            <p className={`text-xs font-semibold ${muted}`}>{label}</p>
-            <p className={`mt-2 text-3xl font-bold tabular-nums ${title}`}>{value}</p>
-            <p className={`mt-1 text-[11px] ${muted}`}>{hint}</p>
+          <div key={label} className={`rounded-2xl border p-3 shadow-sm sm:p-4 ${card}`}>
+            <p className={`text-[10px] font-semibold sm:text-xs ${muted}`}>{label}</p>
+            <p className={`mt-1 text-2xl font-bold tabular-nums sm:mt-2 sm:text-3xl ${title}`}>{value}</p>
+            <p className={`mt-0.5 text-[10px] sm:mt-1 sm:text-[11px] ${muted}`}>{hint}</p>
           </div>
         ))}
       </div>
 
-      {/* Lateral a partir de ~560px; no celular estreito empilha (lista em cima). */}
-      <div className="grid grid-cols-1 items-start gap-4 min-[560px]:grid-cols-[minmax(0,1fr)_minmax(250px,340px)]">
+      {/* Lista + detalhe lado a lado só com largura de sobra (evita busca esmagada). */}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
         <div className={`min-w-0 overflow-hidden rounded-2xl border shadow-sm ${card}`}>
-          <div className="flex flex-wrap gap-1.5 border-b px-3 py-3 sm:px-4">
+          <div className="-mx-0 flex gap-1.5 overflow-x-auto overscroll-x-contain border-b px-3 py-3 touch-pan-x sm:flex-wrap sm:overflow-visible sm:px-4">
             {chips.map((chip) => {
               const active = listFilter === chip.id
               return (
@@ -270,7 +270,7 @@ export default function AdminClientsListPanel({
                   key={chip.id}
                   type="button"
                   onClick={() => setListFilter(chip.id)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                     active
                       ? 'text-slate-900'
                       : lightMode
@@ -285,33 +285,36 @@ export default function AdminClientsListPanel({
             })}
           </div>
 
-          <form onSubmit={onSearch} className="flex flex-col gap-2 border-b px-3 py-3 sm:flex-row sm:items-center sm:px-4">
-            <div className="relative min-w-0 flex-1">
+          <form onSubmit={onSearch} className="space-y-2 border-b px-3 py-3 sm:px-4">
+            <div className="relative w-full min-w-0">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
               <input
                 value={query}
                 onChange={(e) => onQueryChange(e.target.value)}
                 placeholder="Buscar por nome ou telefone"
-                className={`${inputClass(lightMode)} pl-9`}
+                className={`${inputClass(lightMode)} w-full min-w-0 pl-9`}
               />
             </div>
-            <button
-              type="button"
-              onClick={() => setFiltersOpen((v) => !v)}
-              className={`inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-sm font-semibold ${
-                lightMode ? 'border-slate-300 text-slate-700' : 'border-slate-600 text-slate-200'
-              }`}
-            >
-              <Filter className="size-4" /> Filtros
-            </button>
-            <AdminButton type="submit" className="h-11">
-              Buscar
-            </AdminButton>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-stretch lg:justify-end">
+              <button
+                type="button"
+                onClick={() => setFiltersOpen((v) => !v)}
+                className={`inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-sm font-semibold sm:w-auto ${
+                  lightMode ? 'border-slate-300 text-slate-700' : 'border-slate-600 text-slate-200'
+                }`}
+              >
+                <Filter className="size-4 shrink-0" />
+                <span>Filtros</span>
+              </button>
+              <AdminButton type="submit" className="h-11 w-full sm:w-auto">
+                Buscar
+              </AdminButton>
+            </div>
           </form>
 
           {filtersOpen ? (
-            <div className="grid gap-2 border-b px-3 py-3 sm:grid-cols-3 sm:px-4">
-              <div>
+            <div className="grid grid-cols-1 gap-3 border-b px-3 py-3 sm:grid-cols-2 sm:px-4 lg:grid-cols-3">
+              <div className="min-w-0">
                 <label className={labelClass(lightMode)}>Grupo</label>
                 <select
                   value={groupFilter}
@@ -326,7 +329,7 @@ export default function AdminClientsListPanel({
                   ))}
                 </select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className={labelClass(lightMode)}>Cortou com</label>
                 <select
                   value={barberFilter}
@@ -341,7 +344,7 @@ export default function AdminClientsListPanel({
                   ))}
                 </select>
               </div>
-              <div>
+              <div className="min-w-0 sm:col-span-2 lg:col-span-1">
                 <label className={labelClass(lightMode)}>Mês dos cortes</label>
                 <input
                   type="month"
@@ -350,8 +353,8 @@ export default function AdminClientsListPanel({
                   className={inputClass(lightMode)}
                 />
               </div>
-              <div className="sm:col-span-3">
-                <AdminButton type="button" variant="ghost" onClick={onClearSearch}>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <AdminButton type="button" variant="ghost" onClick={onClearSearch} className="w-full sm:w-auto">
                   Limpar busca e filtros
                 </AdminButton>
               </div>

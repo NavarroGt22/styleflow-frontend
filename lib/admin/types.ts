@@ -263,6 +263,7 @@ export type AdminTabProps = {
   lightMode?: boolean
   ownerUserId?: string
   salonSlug?: string
+  /** `fila` ainda é aceito e redireciona para Funcionamento (`expediente`). */
   initialSalonSubTab?: 'general' | 'temas' | 'expediente' | 'comissao' | 'fila'
   onNavigateTab?: (tab: AdminTab, options?: { salonSubTab?: 'general' | 'temas' | 'expediente' | 'comissao' | 'fila' }) => void
 }
@@ -344,6 +345,12 @@ export type SalonSettings = {
   appointmentRemindMinutes?: number
   queueAllowSkip?: boolean
   queueSkipTimeoutMin?: number
+  /** Horário (HH:MM) a partir do qual a fila aceita entradas. */
+  queueOpenTime?: string | null
+  /** Limite (HH:MM) para entrar na fila — não fecha a sessão sozinho. */
+  queueEntryCutoffTime?: string | null
+  /** Máx. de clientes WAITING (não conta em atendimento). null = ilimitado. */
+  queueMaxWaiting?: number | null
   /** Layout da agenda admin: menu1 (produção) | menu2 (design). Só via banco. */
   adminAgendaLayout?: 'menu1' | 'menu2'
   whatsappTemplate?: string | null
@@ -362,9 +369,11 @@ export type SalonSettings = {
   autoMsgQueuePositionEnabled?: boolean
   autoMsgQueueNextEnabled?: boolean
   autoMsgQueueCalledEnabled?: boolean
+  autoMsgQueueJoinedEnabled?: boolean
   whatsappQueuePositionTemplate?: string | null
   whatsappQueueNextTemplate?: string | null
   whatsappQueueCalledTemplate?: string | null
+  whatsappQueueJoinedTemplate?: string | null
   whatsappWinbackTemplate?: string | null
   whatsappWinbackEnabled?: boolean
   whatsappWinbackDays?: number
@@ -389,6 +398,7 @@ export type SalonSettings = {
     customDomain?: string | null
     adminDomain?: string | null
     primaryColor?: string
+    secondaryColor?: string | null
     customBrandName?: string | null
     historyText?: string | null
     logoUrl?: string | null
@@ -429,9 +439,11 @@ export type ProfessionalWhatsAppUpdate = {
   whatsappQueuePositionTemplate?: string | null
   whatsappQueueNextTemplate?: string | null
   whatsappQueueCalledTemplate?: string | null
+  whatsappQueueJoinedTemplate?: string | null
   autoMsgQueuePositionEnabled?: boolean | null
   autoMsgQueueNextEnabled?: boolean | null
   autoMsgQueueCalledEnabled?: boolean | null
+  autoMsgQueueJoinedEnabled?: boolean | null
 }
 
 export type QueuePauseAppointment = {

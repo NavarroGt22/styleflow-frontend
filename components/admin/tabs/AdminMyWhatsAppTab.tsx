@@ -355,17 +355,6 @@ export default function AdminMyWhatsAppTab({
     )
   }
 
-  const queueAutomationOffline =
-    data.evolutionConfigured === false
-      ? 'Servidor sem Evolution.'
-      : data.resolveError
-        ? 'Remetente do WhatsApp indisponível.'
-        : source === 'PROPRIO' && evoStatus?.connected !== true
-          ? 'Instance própria sem conexão.'
-          : source !== 'PROPRIO' && !data.salon.whatsappEvolutionInstance
-            ? 'Falta a instance Evolution do salão.'
-            : ''
-
   return (
     <div className="space-y-4">
       {embedded ? (
@@ -662,94 +651,9 @@ export default function AdminMyWhatsAppTab({
         <p className="text-xs text-amber-400">Resolver remetente: {data.resolveError}</p>
       ) : null}
 
-      <div
-        className={`space-y-3 rounded-2xl border p-4 ${lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'}`}
-      >
-        <div>
-          <p className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-400">
-            Avisos automáticos da fila
-          </p>
-          <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-            Override opcional do CRM do salão. “Herdar” segue o estabelecimento: se o salão estiver
-            desligado, continua desligado até o dono ligar. Ligada ou desligada aqui vale só para o seu
-            perfil. Se o avanço tornar o cliente o próximo, vale só a mensagem de próximo.
-          </p>
-          {queueAutomationOffline ? (
-            <p
-              className={`mt-2 rounded-xl border px-3 py-2 text-xs ${
-                lightMode
-                  ? 'border-amber-200 bg-amber-50 text-amber-900'
-                  : 'border-amber-900/40 bg-amber-950/20 text-amber-100'
-              }`}
-            >
-              {queueAutomationOffline} Os interruptores continuam visíveis, mas a automação não está
-              operacional.
-            </p>
-          ) : source !== 'PROPRIO' ? (
-            <p className={`mt-2 text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-              O envio usa a conexão do salão. Se ela estiver desconectada, o aviso não sai — a fila em si
-              continua.
-            </p>
-          ) : null}
-        </div>
-        {(
-          [
-            [
-              'Próximo na fila',
-              queueNextFlag,
-              setQueueNextFlag,
-              queueNextTemplate,
-              setQueueNextTemplate,
-              'Olá, {cliente}! Você avançou e agora é o próximo…',
-            ],
-            [
-              'Posição na fila',
-              queuePositionFlag,
-              setQueuePositionFlag,
-              queuePositionTemplate,
-              setQueuePositionTemplate,
-              'Olá, {cliente}! Sua posição foi atualizada: agora você é o {posicao}º…',
-            ],
-            [
-              'Cliente chamado',
-              queueCalledFlag,
-              setQueueCalledFlag,
-              queueCalledTemplate,
-              setQueueCalledTemplate,
-              'Olá, {cliente}! Chegou a sua vez… Apresente-se para o atendimento.',
-            ],
-          ] as const
-        ).map(([label, flag, setFlag, template, setTemplate, placeholder]) => (
-          <div key={label} className="space-y-1.5 border-t border-slate-600/40 pt-3 first:border-t-0 first:pt-0">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className={`text-sm font-semibold ${lightMode ? 'text-slate-800' : 'text-slate-100'}`}>
-                {label}
-              </span>
-              <select
-                value={flag}
-                onChange={(e) => setFlag(e.target.value as 'inherit' | 'on' | 'off')}
-                className={inputClass}
-                aria-label={`Override ${label}`}
-              >
-                <option value="inherit">Herdar salão</option>
-                <option value="on">Ligada</option>
-                <option value="off">Desligada</option>
-              </select>
-            </div>
-            <textarea
-              className={`min-h-[72px] ${inputClass}`}
-              value={template}
-              maxLength={1000}
-              onChange={(e) => setTemplate(e.target.value)}
-              placeholder={placeholder}
-            />
-          </div>
-        ))}
-        <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-          Variáveis: {'{cliente}'} {'{barbeiro}'} {'{profissional}'} {'{estabelecimento}'} {'{posicao}'}{' '}
-          {'{linkFila}'} {'{link}'}
-        </p>
-      </div>
+      <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+        Avisos automáticos da fila e textos: CRM → <strong>Modelos</strong> (categoria Fila dinâmica).
+      </p>
 
       <div
         className={`rounded-2xl border p-4 ${lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#1d2a3e]'}`}

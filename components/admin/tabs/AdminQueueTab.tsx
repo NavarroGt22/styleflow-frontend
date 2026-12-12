@@ -1,20 +1,10 @@
 'use client'
 
-import {
-  AlertCircle,
-  ArrowDown,
-  ArrowUp,
-  Clock,
-  Copy,
-  DollarSign,
-  Pause,
-  Play,
-  Plus,
-  Scissors,
-} from 'lucide-react'
+import { Clock } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AdminCheckoutModal from '../AdminCheckoutModal'
 import QueuePermanentQrCard from '../QueuePermanentQrCard'
+import AdminQueueBoard from '../queue/AdminQueueBoard'
 import { AdminButton, AdminEmpty, AdminError, AdminLoading, AdminModal, inputClass, labelClass } from '../ui/AdminUi'
 import { useConfirm } from '../ui/useConfirm'
 import type {
@@ -43,30 +33,13 @@ import {
   resumeQueueSession,
   skipQueueEntry,
   startNextInQueue,
+  updateSalon,
 } from '@/lib/admin/api'
 import { isEffectiveQueueMode } from '@/lib/admin/attendance-mode'
 import { getSessionUser } from '@/lib/auth'
 
 function localToday() {
   return new Date().toISOString().slice(0, 10)
-}
-
-function QueueTimer({ startedAt, className }: { startedAt?: string | null; className?: string }) {
-  const [elapsed, setElapsed] = useState('00:00')
-  useEffect(() => {
-    if (!startedAt) return
-    const start = new Date(startedAt).getTime()
-    const tick = () => {
-      const diff = Math.max(0, Math.floor((Date.now() - start) / 1000))
-      const m = String(Math.floor(diff / 60)).padStart(2, '0')
-      const s = String(diff % 60).padStart(2, '0')
-      setElapsed(`${m}:${s}`)
-    }
-    tick()
-    const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
-  }, [startedAt])
-  return <span className={className}>{elapsed}</span>
 }
 
 function entryName(entry: QueueEntry) {
@@ -95,6 +68,7 @@ function latestDispatchForEntry(
 function queueDispatchEventLabel(event: string) {
   if (event === 'QUEUE_CALLED') return 'chamado'
   if (event === 'QUEUE_NEXT') return 'próximo'
+  if (event === 'QUEUE_JOINED') return 'entrou na fila'
   if (event === 'QUEUE_POSITION') return 'posição'
   return 'aviso'
 }
@@ -196,6 +170,14 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
     slug?: string
     queueAutoAdvance?: boolean
     queueAllowClientView?: boolean
+    openTime?: string | null
+    closeTime?: string | null
+    queueOpenTime?: string | null
+    queueEntryCutoffTime?: string | null
+    queueMaxWaiting?: number | null
+    autoMsgQueueNextEnabled?: boolean
+    autoMsgQueuePositionEnabled?: boolean
+    autoMsgQueueCalledEnabled?: boolean
     tenant?: {
       clientDomain?: string | null
       customDomain?: string | null
@@ -214,6 +196,11 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
   const [walkInServiceIds, setWalkInServiceIds] = useState<string[]>([])
   const [checkoutApt, setCheckoutApt] = useState<Appointment | null>(null)
   const [checkoutAction, setCheckoutAction] = useState<'complete' | 'completeAndNext' | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSaving, setSettingsSaving] = useState(false)
+  const [settingsOpenTime, setSettingsOpenTime] = useState('09:00')
+  const [settingsCutoff, setSettingsCutoff] = useState('19:00')
+  const [settingsMaxWaiting, setSettingsMaxWaiting] = useState('')
   const autoFinishTriggeredRef = useRef<string | null>(null)
 
   const selectedProfessional = useMemo(
@@ -238,6 +225,13 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
         fetchMyProfessionalProfile().catch(() => null),
       ])
       setSalon(salonData)
+      setSettingsOpenTime(salonData.queueOpenTime || salonData.openTime || '09:00')
+      setSettingsCutoff(salonData.queueEntryCutoffTime || salonData.closeTime || '19:00')
+      setSettingsMaxWaiting(
+        salonData.queueMaxWaiting != null && salonData.queueMaxWaiting > 0
+          ? String(salonData.queueMaxWaiting)
+          : '',
+      )
       setProfessionals(team)
       setServices(svc.filter((s) => s.active))
       if (myProfile?.id) setMyProfessionalId(myProfile.id)
@@ -511,7 +505,7 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2">
             {isOwner ? (
-              <AdminButton onClick={() => onNavigateTab?.('salao', { salonSubTab: 'fila' })}>
+              <AdminButton onClick={() => onNavigateTab?.('salao', { salonSubTab: 'expediente' })}>
                 Ir para Configurações do Salão
               </AdminButton>
             ) : null}
@@ -537,33 +531,6 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
 
   return (
     <div>
-      <div className="mb-8 mt-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className={`text-3xl font-bold tracking-tight ${lightMode ? 'text-gray-900' : 'text-white'}`}>
-            Painel de Fila Dinâmica
-          </h1>
-          {session && queuePaused ? (
-            <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-200">
-              Pausada
-            </span>
-          ) : null}
-          {session && queueClosed ? (
-            <span className="rounded-full border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-rose-700 dark:text-rose-200">
-              Fechada
-            </span>
-          ) : null}
-        </div>
-        <p className={`mt-1 ${lightMode ? 'text-gray-500' : 'text-slate-400'}`}>
-          {session && queuePaused && queueClosed
-            ? 'Fila fechada e pausada. Ninguém entra e o próximo não é chamado até reabrir e retomar.'
-            : session && queuePaused
-              ? 'Fila pausada (horário bloqueado). Ninguém entra e o próximo não é chamado até retomar.'
-              : session && queueClosed
-                ? 'Fila fechada — entradas encerradas. Quem já está na fila continua; você ainda pode chamar o próximo.'
-                : 'Gerencie a fila de clientes do dia por profissional em tempo real.'}
-        </p>
-      </div>
-
       {error ? (
         <div className="mb-4">
           <AdminError message={error} />
@@ -571,14 +538,14 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
       ) : null}
 
       <div
-        className={`mb-8 flex flex-col gap-6 rounded-2xl border p-6 shadow-sm md:flex-row md:items-end md:justify-between ${
-          lightMode ? 'border-gray-100 bg-white' : 'border-slate-700 bg-slate-800'
+        className={`mb-5 rounded-2xl border p-4 shadow-sm ${
+          lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-slate-900/60'
         }`}
       >
-        <div className="flex flex-1 flex-col gap-4 sm:flex-row sm:items-end">
-          <div className="w-full sm:max-w-xs">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:gap-4">
+          <div className="min-w-0 flex-1">
             <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">
-              Selecionar Profissional
+              Selecionar profissional
             </label>
             <select
               value={selectedProf}
@@ -595,81 +562,46 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
                 </option>
               ))}
             </select>
-            {isReceptionist ? (
-              <p className={`mt-1.5 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                Atendimento: você opera a fila de qualquer barbeiro do salão.
-              </p>
-            ) : null}
           </div>
-          {session ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                title={
-                  queuePaused
-                    ? 'Fila pausada: ninguém entra até retomar.'
-                    : queueClosed
-                      ? 'Fila fechada: entradas encerradas.'
-                      : undefined
-                }
+          {salon.queueAllowClientView !== false && publicUrl ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-2 sm:pb-0.5">
+              <AdminButton
+                type="button"
+                className="h-11 text-xs"
+                onClick={() => {
+                  void navigator.clipboard.writeText(publicUrl)
+                }}
               >
-                <AdminButton
-                  variant="success"
-                  onClick={() => setWalkInOpen(true)}
-                  disabled={working || entriesBlocked}
-                  className="h-11"
-                >
-                  <Plus className="size-4" /> Adicionar na Fila
-                </AdminButton>
-              </span>
-              {queuePaused ? (
-                <AdminButton variant="success" onClick={() => runQueueControl('resume')} disabled={working} className="h-11">
-                  <Play className="size-4" /> Retomar
-                </AdminButton>
-              ) : (
-                <AdminButton variant="warning" onClick={handlePause} disabled={working} className="h-11">
-                  <Pause className="size-4" /> Pausar (bloquear)
-                </AdminButton>
-              )}
-              {queueClosed ? (
-                <AdminButton onClick={() => runQueueControl('reopen')} disabled={working} className="h-11">
-                  Reabrir fila
-                </AdminButton>
-              ) : (
-                <AdminButton variant="danger" onClick={handleCloseQueue} disabled={working} className="h-11">
-                  Fechar fila
-                </AdminButton>
-              )}
+                Copiar link da fila
+              </AdminButton>
             </div>
           ) : null}
         </div>
-
+        {isReceptionist ? (
+          <p className={`mt-2 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+            Atendimento: você opera a fila de qualquer barbeiro do salão.
+          </p>
+        ) : null}
         {salon.queueAllowClientView !== false && publicUrl ? (
-          <div
-            className={`flex flex-1 flex-col gap-4 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
-              lightMode ? 'border-indigo-100 bg-indigo-50/50' : 'border-indigo-900/40 bg-indigo-950/20'
-            }`}
-          >
-            <div className="min-w-0">
-              <span className="block text-xs font-bold uppercase tracking-wider text-indigo-500">Link Público da Fila</span>
-              <span className="mt-1 block break-all text-[11px] font-medium text-slate-500">{publicUrl}</span>
-            </div>
-            <AdminButton
-              onClick={() => {
-                navigator.clipboard.writeText(publicUrl)
-              }}
-              className="h-10 shrink-0 text-xs"
+          <details className="mt-3">
+            <summary
+              className={`cursor-pointer text-xs font-semibold ${
+                lightMode ? 'text-slate-600' : 'text-slate-400'
+              }`}
             >
-              <Copy className="size-3.5" /> Copiar Link
-            </AdminButton>
-          </div>
+              QR Code permanente
+            </summary>
+            <div className="mt-3">
+              <QueuePermanentQrCard
+                url={publicUrl}
+                salonName={salon.name}
+                lightMode={lightMode}
+                description="Imprima uma vez — o mesmo QR vale ao fechar e reabrir a fila."
+              />
+            </div>
+          </details>
         ) : null}
       </div>
-
-      {salon.queueAllowClientView !== false && publicUrl ? (
-        <div className="mb-8">
-          <QueuePermanentQrCard url={publicUrl} salonName={salon.name} lightMode={lightMode} />
-        </div>
-      ) : null}
 
       {!selectedProf ? (
         <AdminEmpty lightMode={lightMode} text="Selecione um profissional da equipe acima para gerenciar a fila." />
@@ -689,187 +621,139 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
           </AdminButton>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-          <div className="space-y-6">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500">Atendimento em Andamento</h3>
-            {activeEntry ? (
-              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 p-6 text-white shadow-xl shadow-indigo-500/20">
-                <Scissors className="pointer-events-none absolute right-0 top-0 size-32 translate-x-4 -translate-y-4 opacity-10" />
-                <span className="rounded-md bg-white/20 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest">
-                  Atendimento Ativo
-                </span>
-                <h2 className="mt-4 text-2xl font-black leading-tight">{entryName(activeEntry)}</h2>
-                <p className="mt-1 text-xs font-semibold text-white/80">{entryService(activeEntry)}</p>
-                <div className="mt-2">
-                  <QueueWhatsAppStatusBadge
-                    dispatch={latestDispatchForEntry(recentDispatches, activeEntry.id)}
-                    lightMode={false}
-                  />
-                </div>
-                <div className="mt-8 flex items-center justify-between rounded-xl border border-white/15 bg-white/10 p-4 backdrop-blur-md">
-                  <div>
-                    <span className="block text-xs font-bold text-white/70">Tempo decorrido:</span>
-                    <span className="text-[10px] text-white/50">
-                      Duração prevista: {entryDuration(activeEntry)} min
-                      {salon.queueAutoAdvance ? ' · finalização automática' : ' · finalização manual'}
-                    </span>
-                  </div>
-                  <QueueTimer
-                    startedAt={activeEntry.actualStart}
-                    className="animate-pulse font-mono text-2xl font-bold tracking-wider"
-                  />
-                </div>
-                <div className="mt-6 space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => openCheckout(activeEntry, 'complete')}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-white bg-white py-3 font-bold text-indigo-900 shadow-lg transition active:scale-95"
-                  >
-                    <DollarSign className="size-4" /> Finalizar & Cobrar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleStartNext}
-                    disabled={queuePaused || working}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 py-3 font-bold text-white transition hover:bg-white/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Play className="size-4" /> Cobrar & Chamar Próximo
-                  </button>
-                  {queuePaused ? (
-                    <p className="text-center text-[11px] font-semibold text-amber-100">
-                      Fila pausada: o próximo não é chamado até retomar.
-                    </p>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => handleSkip(activeEntry.id)}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-600/35 py-3 font-bold text-white transition hover:bg-rose-600/50 active:scale-95"
-                  >
-                    <AlertCircle className="size-4" /> Registrar Ausência (Pular)
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div
-                className={`flex flex-col items-center rounded-2xl border p-8 text-center shadow-sm ${
-                  queuePaused
-                    ? lightMode
-                      ? 'border-amber-200 bg-amber-50'
-                      : 'border-amber-700/50 bg-amber-950/30'
-                    : queueClosed
-                      ? lightMode
-                        ? 'border-rose-200 bg-rose-50'
-                        : 'border-rose-800/50 bg-rose-950/20'
-                      : lightMode
-                        ? 'border-gray-100 bg-white'
-                        : 'border-slate-700 bg-slate-800'
-                }`}
-              >
-                {queuePaused ? (
-                  <Pause className="mb-3 size-8 text-amber-500" />
-                ) : (
-                  <Play className="mb-3 size-8 animate-bounce text-indigo-500" />
-                )}
-                <h4 className={`font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>
-                  {queuePaused ? 'Fila pausada (horário bloqueado)' : 'Nenhum Cliente em Andamento'}
-                </h4>
-                <p className="mt-1 mb-4 text-xs text-slate-500">
-                  {queuePaused && queueClosed
-                    ? 'Ninguém entra e o próximo não é chamado. A fila também está fechada.'
-                    : queuePaused
-                      ? 'Ninguém entra e o próximo não é chamado até você retomar.'
-                      : queueClosed
-                        ? 'Fila fechada — entradas encerradas. Você ainda pode chamar quem já está na espera.'
-                        : 'Inicie o dia de atendimento chamando o primeiro cliente da lista.'}
-                </p>
-                {waiting.length > 0 && !queuePaused ? (
-                  <AdminButton onClick={handleStartNext} disabled={working}>
-                    <Play className="size-4" /> Chamar Primeiro Cliente
-                  </AdminButton>
-                ) : null}
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-6 lg:col-span-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500">
-                Próximos na Fila (Lista de Espera)
-              </h3>
-              <span className="text-xs font-semibold text-slate-500">{waiting.length} clientes aguardando</span>
-            </div>
-            {waiting.length === 0 ? (
-              <AdminEmpty lightMode={lightMode} text="Nenhum cliente aguardando na fila." />
-            ) : (
-              <div className="space-y-3">
-                {waiting.map((entry, index) => {
-                  const estTime = entry.estimatedStart
-                    ? new Date(entry.estimatedStart).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-                    : '--:--'
-                  return (
-                    <div
-                      key={entry.id}
-                      className={`flex flex-col gap-4 rounded-xl border p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between ${
-                        lightMode ? 'border-gray-100 bg-white' : 'border-slate-700/60 bg-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-center gap-4">
-                        <div className="flex size-10 items-center justify-center rounded-lg bg-slate-100 font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-300">
-                          {index + 1}º
-                        </div>
-                        <div>
-                          <h4 className={`font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>{entryName(entry)}</h4>
-                          <p className="mt-0.5 text-xs text-slate-500">
-                            {entryService(entry)} • Duração: {entryDuration(entry)} min
-                            {index === 0 ? ' · próximo (aguarde a chamada)' : ''}
-                          </p>
-                          <QueueWhatsAppStatusBadge
-                            dispatch={latestDispatchForEntry(recentDispatches, entry.id)}
-                            lightMode={lightMode}
-                          />
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-4">
-                        <div className="text-right">
-                          <span className="block text-[10px] font-bold text-slate-500">Previsão</span>
-                          <span className="text-sm font-extrabold text-indigo-600 dark:text-indigo-400">{estTime}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={index === 0 || queueClosed}
-                            title={queueClosed ? 'Reordenar só com a fila aberta.' : 'Subir na fila'}
-                            onClick={() => handleReorder(entry.id, index)}
-                            className="rounded-lg border border-indigo-100 p-1.5 text-indigo-600 disabled:opacity-30 dark:border-indigo-900/40 dark:text-indigo-400"
-                          >
-                            <ArrowUp className="size-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={index === waiting.length - 1 || queueClosed}
-                            title={queueClosed ? 'Reordenar só com a fila aberta.' : 'Descer na fila'}
-                            onClick={() => handleReorder(entry.id, index + 2)}
-                            className="rounded-lg border border-indigo-100 p-1.5 text-indigo-600 disabled:opacity-30 dark:border-indigo-900/40 dark:text-indigo-400"
-                          >
-                            <ArrowDown className="size-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSkip(entry.id)}
-                            className="rounded-lg px-2 py-1 text-xs font-bold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20"
-                          >
-                            Ausente
-                          </button>
-                        </div>
-                      </div>
-                    </div>
+        <AdminQueueBoard
+          lightMode={lightMode}
+          session={session}
+          waiting={waiting}
+          activeEntry={activeEntry}
+          queuePaused={queuePaused}
+          queueClosed={queueClosed}
+          working={working}
+          professionalName={selectedProfessional?.user?.name}
+          openTime={salon.queueOpenTime || salon.openTime}
+          entryCutoffTime={salon.queueEntryCutoffTime}
+          maxWaiting={salon.queueMaxWaiting}
+          onAddClient={() => setWalkInOpen(true)}
+          onPause={() => void handlePause()}
+          onResume={() => void runQueueControl('resume')}
+          onCloseQueue={() => void handleCloseQueue()}
+          onReopenQueue={() => void runQueueControl('reopen')}
+          onCallNext={() => void handleStartNext()}
+          onFinishActive={() => activeEntry && openCheckout(activeEntry, 'complete')}
+          onSkip={(entryId) => void handleSkip(entryId)}
+          onReorder={(entryId, pos) => void handleReorder(entryId, pos)}
+          onOpenSettings={
+            isOwner || isReceptionist
+              ? () => {
+                  setSettingsOpenTime(salon.queueOpenTime || salon.openTime || '09:00')
+                  setSettingsCutoff(salon.queueEntryCutoffTime || salon.closeTime || '19:00')
+                  setSettingsMaxWaiting(
+                    salon.queueMaxWaiting != null && salon.queueMaxWaiting > 0
+                      ? String(salon.queueMaxWaiting)
+                      : '',
                   )
-                })}
-              </div>
-            )}
-          </div>
-        </div>
+                  setSettingsOpen(true)
+                }
+              : undefined
+          }
+          whatsappBadge={(entryId) => (
+            <QueueWhatsAppStatusBadge
+              dispatch={latestDispatchForEntry(recentDispatches, entryId)}
+              lightMode={lightMode}
+            />
+          )}
+          entryName={entryName}
+          entryService={entryService}
+          entryDuration={entryDuration}
+        />
       )}
+
+      {settingsOpen ? (
+        <AdminModal
+          title="Configurações da fila dinâmica"
+          onClose={() => setSettingsOpen(false)}
+          lightMode={lightMode}
+        >
+          <div className="space-y-4">
+            <p className={`text-xs leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+              A abertura define a partir de quando dá para entrar. O horário limite só bloqueia novas
+              entradas — a fila não fecha sozinha; quem já está continua até o barbeiro fechar. O limite
+              conta só quem está com número na espera (não quem já está cortando).
+            </p>
+            <div>
+              <label className={labelClass(lightMode)}>Horário de abertura</label>
+              <input
+                type="time"
+                value={settingsOpenTime}
+                onChange={(e) => setSettingsOpenTime(e.target.value)}
+                className={inputClass(lightMode)}
+              />
+              <p className={`mt-1 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                Ex.: 09:00 — a partir desse horário a fila aceita entradas.
+              </p>
+            </div>
+            <div>
+              <label className={labelClass(lightMode)}>Horário limite para entrar</label>
+              <input
+                type="time"
+                value={settingsCutoff}
+                onChange={(e) => setSettingsCutoff(e.target.value)}
+                className={inputClass(lightMode)}
+              />
+              <p className={`mt-1 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                Ex.: 19:00 — depois disso ninguém entra; a sessão só fecha quando você clicar em Fechar.
+              </p>
+            </div>
+            <div>
+              <label className={labelClass(lightMode)}>Limite de clientes na espera</label>
+              <input
+                type="number"
+                min={1}
+                max={200}
+                placeholder="Ilimitado"
+                value={settingsMaxWaiting}
+                onChange={(e) => setSettingsMaxWaiting(e.target.value)}
+                className={inputClass(lightMode)}
+              />
+              <p className={`mt-1 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                Ex.: 9 — no máximo 9 com número na fila. Deixe vazio para ilimitado.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setSettingsOpen(false)} className="text-sm text-slate-500">
+                Cancelar
+              </button>
+              <AdminButton
+                disabled={settingsSaving || !salonId}
+                onClick={() => {
+                  void (async () => {
+                    if (!salonId) return
+                    setSettingsSaving(true)
+                    setError('')
+                    try {
+                      const maxRaw = settingsMaxWaiting.trim()
+                      const maxVal = maxRaw === '' ? null : Math.min(200, Math.max(1, Number(maxRaw) || 0))
+                      const updated = await updateSalon(salonId, {
+                        queueOpenTime: settingsOpenTime || null,
+                        queueEntryCutoffTime: settingsCutoff || null,
+                        queueMaxWaiting: maxVal && maxVal > 0 ? maxVal : null,
+                      })
+                      setSalon((current) => (current ? { ...current, ...updated } : updated))
+                      setSettingsOpen(false)
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Não foi possível salvar.')
+                    } finally {
+                      setSettingsSaving(false)
+                    }
+                  })()
+                }}
+              >
+                {settingsSaving ? 'Salvando...' : 'Salvar'}
+              </AdminButton>
+            </div>
+          </div>
+        </AdminModal>
+      ) : null}
 
       {walkInOpen ? (
         <AdminModal title="Adicionar na Fila" onClose={() => setWalkInOpen(false)} lightMode={lightMode}>

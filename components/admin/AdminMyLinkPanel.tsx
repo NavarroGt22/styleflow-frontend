@@ -8,12 +8,15 @@ import {
   Check,
   Copy,
   Download,
+  HelpCircle,
+  Lightbulb,
+  Link2,
   Mail,
+  MapPin,
   MessageCircle,
   MessageSquare,
   MoreHorizontal,
   Pencil,
-  QrCode,
   Send,
   Share2,
   Users,
@@ -42,6 +45,7 @@ type Props = {
 
 type View = 'share' | 'config' | 'qr'
 
+const ACCENT = 'var(--brand, #d5a85c)'
 const MAX_DAYS_OPTIONS = [7, 15, 30, 45, 60, 90, 180, 365]
 const ADVANCE_OPTIONS = [0, 15, 30, 60, 120, 180, 360, 720, 1440, 2880]
 const EXTRA_TEXT_LIMIT = 120
@@ -113,8 +117,9 @@ function Toggle({
             if (!disabled) onChange(!checked)
           }}
           className={`mt-0.5 h-6 w-11 shrink-0 rounded-full p-0.5 transition disabled:cursor-not-allowed ${
-            checked ? 'bg-emerald-500' : lightMode ? 'bg-slate-300' : 'bg-slate-600'
+            checked ? '' : lightMode ? 'bg-slate-300' : 'bg-slate-600'
           }`}
+          style={checked ? { backgroundColor: ACCENT } : undefined}
         >
           <span
             className={`block size-5 rounded-full bg-white shadow transition-transform ${
@@ -136,10 +141,28 @@ function Toggle({
 function attendanceChoiceClass(lightMode: boolean, selected: boolean) {
   if (selected) {
     return lightMode
-      ? 'border-indigo-600 bg-indigo-50/60 ring-1 ring-indigo-600'
-      : 'border-indigo-400/70 bg-indigo-950/50 ring-1 ring-indigo-400/50'
+      ? 'border-[color-mix(in_srgb,var(--brand,#d5a85c)_70%,#94a3b8)] bg-[color-mix(in_srgb,var(--brand,#d5a85c)_12%,white)] ring-1 ring-[color-mix(in_srgb,var(--brand,#d5a85c)_55%,transparent)]'
+      : 'border-[color-mix(in_srgb,var(--brand,#d5a85c)_55%,#64748b)] bg-[color-mix(in_srgb,var(--brand,#d5a85c)_14%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--brand,#d5a85c)_40%,transparent)]'
   }
   return lightMode ? 'border-slate-200 bg-white' : 'border-slate-600 bg-[#0f1a2c]'
+}
+
+function InstagramGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5">
+      <defs>
+        <linearGradient id="ig" x1="0%" y1="100%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#f58529" />
+          <stop offset="50%" stopColor="#dd2a7b" />
+          <stop offset="100%" stopColor="#515bd4" />
+        </linearGradient>
+      </defs>
+      <path
+        fill="url(#ig)"
+        d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5Zm5 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm6.5-.9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2Z"
+      />
+    </svg>
+  )
 }
 
 export default function AdminMyLinkPanel({
@@ -298,7 +321,7 @@ export default function AdminMyLinkPanel({
   )
 
   useEffect(() => {
-    if (view !== 'qr' || !publicLink) return
+    if (!publicLink) return
     let cancelled = false
     QRCode.toDataURL(publicLink, {
       width: 512,
@@ -315,7 +338,7 @@ export default function AdminMyLinkPanel({
     return () => {
       cancelled = true
     }
-  }, [view, publicLink])
+  }, [publicLink])
 
   function showToast(message: string) {
     setToast(message)
@@ -397,15 +420,55 @@ export default function AdminMyLinkPanel({
 
   const surface = lightMode ? 'bg-slate-50 text-slate-900' : 'bg-[#0b1224] text-slate-100'
   const mutedText = lightMode ? 'text-slate-500' : 'text-slate-400'
+  const titleText = lightMode ? 'text-slate-900' : 'text-white'
+  const card = lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#142035]'
   const groupLabel = `mb-2 block text-[10px] font-bold uppercase tracking-[0.14em] ${
     lightMode ? 'text-slate-500' : 'text-slate-400'
   }`
   const selectClass = `${inputClass(lightMode)} appearance-none`
 
+  const effectiveMode: 'QUEUE' | 'SCHEDULE' =
+    myProfile?.effectiveMode === 'QUEUE' || myProfile?.effectiveMode === 'SCHEDULE'
+      ? myProfile.effectiveMode
+      : attendanceMode === 'QUEUE'
+        ? 'QUEUE'
+        : attendanceMode === 'SCHEDULE'
+          ? 'SCHEDULE'
+          : myProfile?.salonQueueMode || salon?.queueMode
+            ? 'QUEUE'
+            : 'SCHEDULE'
+
+  const kpiCards = [
+    {
+      label: 'Status do link',
+      value: form.bookingLinkEnabled ? 'Online' : 'Off',
+      hint: form.bookingLinkEnabled ? 'Recebendo clientes' : 'Agendamento pausado',
+    },
+    {
+      label: 'Janela de agenda',
+      value: `${form.bookingMaxDaysAhead}d`,
+      hint: 'Dias à frente no link',
+    },
+    {
+      label: 'Modalidade',
+      value: effectiveMode === 'QUEUE' ? 'Fila' : 'Agenda',
+      hint: queueFeatureEnabled ? 'Como o cliente te encontra' : 'Fila indisponível no plano',
+    },
+    {
+      label: 'Intervalo',
+      value: `${form.bookingSlotIntervalMinutes} min`,
+      hint: 'Entre horários no booking',
+    },
+  ]
+
   return (
     <div className="fixed inset-0 z-[80] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Meu link">
       <div className={`min-h-full ${surface}`}>
-        <div className="mx-auto w-full max-w-lg px-4 pb-28 pt-5">
+        <div
+          className={`mx-auto w-full px-4 pb-28 pt-5 ${
+            view === 'share' ? 'max-w-[1180px]' : 'max-w-lg sm:max-w-xl'
+          }`}
+        >
           <div className="mb-4 flex items-center justify-between">
             <button
               type="button"
@@ -429,11 +492,6 @@ export default function AdminMyLinkPanel({
             </button>
           </div>
 
-          <p className={`text-xs ${mutedText}`}>
-            {view === 'config' ? 'Configurar' : view === 'qr' ? 'QR Code' : 'Compartilhar'}
-          </p>
-          <h2 className="mb-5 text-3xl font-bold tracking-tight">Meu link</h2>
-
           {error ? (
             <div className="mb-4">
               <AdminError message={error} />
@@ -449,210 +507,441 @@ export default function AdminMyLinkPanel({
             <AdminLoading lightMode={lightMode} text="Carregando link..." />
           ) : view === 'share' ? (
             <>
-              <div
-                className="rounded-2xl p-4 text-white shadow-lg"
-                style={{ backgroundColor: 'var(--brand, #d5a85c)' }}
-              >
-                <h3 className="text-lg font-bold">Fale de sua agenda para seus clientes.</h3>
-                <p className="mt-1 text-xs leading-relaxed text-white/80">
-                  Compartilhe seu link com seus clientes para que eles possam realizar o agendamento dos serviços.
-                </p>
-
-                <div className="mt-4 flex items-stretch gap-0 overflow-hidden rounded-xl bg-black/10">
-                  <p className="flex min-w-0 flex-1 items-center truncate px-3 text-xs text-white/90">{publicLink}</p>
-                  <button
-                    type="button"
-                    onClick={() => copy(publicLink, 'link')}
-                    className="shrink-0 rounded-xl bg-white px-4 py-3 text-sm font-bold text-slate-900 shadow"
-                  >
-                    {copied === 'link' ? 'Copiado!' : 'Copiar link'}
-                  </button>
+              <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Link2 className="size-5" style={{ color: ACCENT }} />
+                    <h2 className={`text-2xl font-bold tracking-tight sm:text-3xl ${titleText}`}>Meu Link</h2>
+                  </div>
+                  <p className={`mt-1 max-w-xl text-sm ${mutedText}`}>
+                    Seu link exclusivo para agendamentos, fila dinâmica e informações da barbearia.
+                  </p>
                 </div>
-
-                <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-white px-3 py-2">
-                  <span className="flex items-center gap-2 text-xs font-medium text-slate-700">
-                    <span
-                      className={`size-2 rounded-full ${form.bookingLinkEnabled ? 'bg-emerald-500' : 'bg-rose-500'}`}
-                    />
-                    Seu link está <strong>{form.bookingLinkEnabled ? 'online' : 'desativado'}</strong>
-                  </span>
+                <div className="flex flex-wrap gap-2">
                   {canEditSalonLink ? (
                     <button
                       type="button"
                       onClick={() => setView('config')}
-                      className="shrink-0 text-xs font-bold text-slate-900 underline"
+                      className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold ${
+                        lightMode ? 'border-slate-200 text-slate-700' : 'border-slate-600 text-slate-200'
+                      }`}
                     >
-                      Configurar link
+                      <Pencil className="size-3.5" /> Configurar
                     </button>
                   ) : null}
-                </div>
-
-                <div className="mt-4 grid grid-cols-4 gap-1">
-                  {[
-                    {
-                      key: 'whatsapp',
-                      label: 'WhatsApp',
-                      icon: <MessageCircle className="size-5 text-emerald-500" />,
-                      onClick: () =>
-                        openShareTarget(`https://wa.me/?text=${encodeURIComponent(shareMessage)}`),
-                    },
-                    {
-                      key: 'qr',
-                      label: 'QRCode',
-                      icon: <QrCode className="size-5 text-slate-900" />,
-                      onClick: () => setView('qr'),
-                    },
-                    {
-                      key: 'facebook',
-                      label: 'Facebook',
-                      icon: <FacebookGlyph />,
-                      onClick: () =>
-                        openShareTarget(
-                          `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(publicLink)}`
-                        ),
-                    },
-                    {
-                      key: 'more',
-                      label: 'Mais',
-                      icon: <MoreHorizontal className="size-5 text-slate-900" />,
-                      onClick: () => setMoreOpen(true),
-                    },
-                  ].map((action) => (
-                    <button
-                      key={action.key}
-                      type="button"
-                      onClick={action.onClick}
-                      className="flex flex-col items-center gap-1.5 rounded-xl px-1 py-2 transition hover:bg-white/10"
-                    >
-                      <span className="grid size-11 place-items-center rounded-xl bg-white shadow">{action.icon}</span>
-                      <span className="text-[11px] font-semibold text-white">{action.label}</span>
-                    </button>
-                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      document.getElementById('meu-link-dicas')?.scrollIntoView({ behavior: 'smooth' })
+                    }
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-bold text-slate-900"
+                    style={{ backgroundColor: ACCENT }}
+                  >
+                    <HelpCircle className="size-3.5" /> Como funciona?
+                  </button>
                 </div>
               </div>
 
-              <div
-                className={`mt-5 rounded-2xl border p-4 ${
-                  lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#142035]'
-                }`}
-              >
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <h4 className="text-sm font-bold">Compartilhando texto</h4>
-                  <div className="flex shrink-0 items-center gap-1">
+              <div className="mb-5 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+                {kpiCards.map((kpi) => (
+                  <div key={kpi.label} className={`rounded-2xl border p-3 sm:p-4 ${card}`}>
+                    <p className={`text-[11px] font-semibold uppercase tracking-wide ${mutedText}`}>{kpi.label}</p>
+                    <p className={`mt-2 text-2xl font-bold tracking-tight ${titleText}`}>{kpi.value}</p>
+                    <p className={`mt-1 text-xs ${mutedText}`}>{kpi.hint}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
+                <div className="space-y-4">
+                  <div className={`rounded-2xl border p-4 sm:p-5 ${card}`}>
+                    <h3 className={`text-base font-bold ${titleText}`}>Seu link da barbearia</h3>
+                    <p className={`mt-1 text-xs ${mutedText}`}>
+                      Compartilhe no WhatsApp, redes ou imprima o QR no balcão.
+                    </p>
+                    <div
+                      className={`mt-4 flex flex-col gap-2 overflow-hidden rounded-xl border sm:flex-row sm:items-stretch ${
+                        lightMode ? 'border-slate-200 bg-slate-50' : 'border-slate-600 bg-[#0f1a2c]'
+                      }`}
+                    >
+                      <p className={`flex min-w-0 flex-1 items-center truncate px-3 py-3 text-xs sm:text-sm ${mutedText}`}>
+                        {publicLink}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => copy(publicLink, 'link')}
+                        className="inline-flex shrink-0 items-center justify-center gap-1.5 px-4 py-3 text-sm font-bold text-slate-900 sm:rounded-none"
+                        style={{ backgroundColor: ACCENT }}
+                      >
+                        {copied === 'link' ? <Check className="size-4" /> : <Copy className="size-4" />}
+                        {copied === 'link' ? 'Copiado!' : 'Copiar link'}
+                      </button>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      <span className={`inline-flex items-center gap-2 text-xs font-medium ${mutedText}`}>
+                        <span
+                          className={`size-2 rounded-full ${form.bookingLinkEnabled ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                        />
+                        Link {form.bookingLinkEnabled ? 'online' : 'desativado'}
+                      </span>
+                    </div>
+                    <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {[
+                        {
+                          key: 'whatsapp',
+                          label: 'WhatsApp',
+                          icon: <MessageCircle className="size-5 text-emerald-500" />,
+                          onClick: () =>
+                            openShareTarget(`https://wa.me/?text=${encodeURIComponent(shareMessage)}`),
+                        },
+                        {
+                          key: 'instagram',
+                          label: 'Instagram',
+                          icon: <InstagramGlyph />,
+                          onClick: () => {
+                            void copy(publicLink, 'link')
+                            showToast('Link copiado — cole na bio ou story.')
+                            if (salon?.instagramUrl) openShareTarget(salon.instagramUrl)
+                          },
+                        },
+                        {
+                          key: 'facebook',
+                          label: 'Facebook',
+                          icon: <FacebookGlyph />,
+                          onClick: () =>
+                            openShareTarget(
+                              `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(publicLink)}`,
+                            ),
+                        },
+                        {
+                          key: 'more',
+                          label: 'Outros',
+                          icon: <MoreHorizontal className="size-5 text-slate-700" />,
+                          onClick: () => setMoreOpen(true),
+                        },
+                      ].map((action) => (
+                        <button
+                          key={action.key}
+                          type="button"
+                          onClick={action.onClick}
+                          className={`flex flex-col items-center gap-1.5 rounded-xl border px-2 py-3 transition ${
+                            lightMode
+                              ? 'border-slate-200 hover:bg-slate-50'
+                              : 'border-slate-600 hover:bg-white/5'
+                          }`}
+                        >
+                          <span className="grid size-10 place-items-center rounded-xl bg-white shadow-sm">
+                            {action.icon}
+                          </span>
+                          <span className={`text-[11px] font-semibold ${titleText}`}>{action.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className={`rounded-2xl border p-4 sm:p-5 ${card}`}>
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <h3 className={`text-base font-bold ${titleText}`}>QR Code</h3>
+                        <p className={`mt-1 text-xs ${mutedText}`}>Ideal para balcão, cartão e adesivo.</p>
+                        <button
+                          type="button"
+                          onClick={downloadQr}
+                          disabled={!qrDataUrl}
+                          className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold disabled:opacity-50"
+                          style={{ color: ACCENT }}
+                        >
+                          <Download className="size-4" /> Baixar QR Code
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setView('qr')}
+                          className={`mt-2 block text-xs font-semibold underline ${mutedText}`}
+                        >
+                          Ver em tela cheia
+                        </button>
+                      </div>
+                      <div className="mx-auto w-fit rounded-2xl bg-white p-3 shadow-sm sm:mx-0">
+                        {qrDataUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={qrDataUrl} alt="QR Code do link de agendamento" className="size-36" />
+                        ) : (
+                          <div className="grid size-36 place-items-center text-xs text-slate-400">Gerando…</div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {myProfile ? (
+                    <div className={`rounded-2xl border p-4 sm:p-5 ${card}`}>
+                      <h3 className={`text-base font-bold ${titleText}`}>Modalidade de atendimento</h3>
+                      <p className={`mt-1 text-xs ${mutedText}`}>
+                        Vale só para o seu atendimento. Se não escolher, segue o padrão do salão.
+                      </p>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Modalidade">
+                        {(
+                          [
+                            {
+                              id: 'SCHEDULE' as const,
+                              title: 'Somente Agendamento',
+                              hint: 'Cliente marca horário',
+                              Icon: CalendarDays,
+                            },
+                            {
+                              id: 'QUEUE' as const,
+                              title: 'Fila Dinâmica',
+                              hint: queueFeatureEnabled
+                                ? 'Ordem de chegada online'
+                                : 'Indisponível no plano',
+                              Icon: Users,
+                              disabled: !queueFeatureEnabled,
+                            },
+                            {
+                              id: 'INHERIT' as const,
+                              title: 'Padrão do salão',
+                              hint: myProfile.salonQueueMode
+                                ? 'Hoje o salão está em fila'
+                                : 'Hoje o salão está em agenda',
+                              Icon: Share2,
+                            },
+                          ] as const
+                        ).map(({ id, title, hint, Icon, ...rest }) => {
+                          const disabled = 'disabled' in rest ? Boolean(rest.disabled) : false
+                          const selected = attendanceMode === id
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              disabled={disabled || attendanceSaving}
+                              onClick={() => void saveAttendanceMode(id)}
+                              className={`flex w-full flex-col items-start gap-2 rounded-xl border-2 p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${attendanceChoiceClass(lightMode, selected)}`}
+                            >
+                              <div className="flex w-full items-center justify-between gap-2">
+                                <Icon
+                                  className="size-4 shrink-0"
+                                  style={{ color: selected ? ACCENT : undefined }}
+                                />
+                                <span
+                                  className={`grid size-4 shrink-0 place-items-center rounded-full border-2 ${
+                                    selected ? 'border-transparent' : 'border-slate-300'
+                                  }`}
+                                  style={selected ? { backgroundColor: ACCENT, borderColor: ACCENT } : undefined}
+                                >
+                                  {selected ? <Check className="size-2.5 text-slate-900" /> : null}
+                                </span>
+                              </div>
+                              <span className={`text-sm font-semibold ${titleText}`}>{title}</span>
+                              <span className={`text-[11px] leading-relaxed ${mutedText}`}>{hint}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <p className={`mt-3 text-[11px] ${mutedText}`}>
+                        Efeito agora:{' '}
+                        <strong className={lightMode ? 'text-slate-700' : 'text-slate-200'}>
+                          {effectiveMode === 'QUEUE' ? 'fila dinâmica' : 'agenda com horário'}
+                        </strong>
+                        {attendanceSaving ? ' · salvando…' : ''}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  <div className={`rounded-2xl border p-4 sm:p-5 ${card}`}>
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className={`text-base font-bold ${titleText}`}>Configurações do link</h3>
+                        <p className={`mt-1 text-xs ${mutedText}`}>Atalhos do que o cliente vê e pode fazer.</p>
+                      </div>
+                      {canEditSalonLink ? (
+                        <button
+                          type="button"
+                          onClick={() => setView('config')}
+                          className={`text-xs font-bold underline ${mutedText}`}
+                        >
+                          Ver todas
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="space-y-2">
+                      <Toggle
+                        lightMode={lightMode}
+                        checked={form.bookingLinkEnabled}
+                        disabled={!canEditSalonLink}
+                        onChange={(v) => setForm((f) => ({ ...f, bookingLinkEnabled: v }))}
+                        title="Receber agendamentos pelo link"
+                        description="Desative para pausar novos bookings sem apagar o link."
+                      />
+                      <Toggle
+                        lightMode={lightMode}
+                        checked={form.bookingAllowClientCancel}
+                        disabled={!canEditSalonLink}
+                        onChange={(v) => setForm((f) => ({ ...f, bookingAllowClientCancel: v }))}
+                        title="Cliente pode cancelar"
+                        description="Permite cancelar horários ainda em aberto."
+                      />
+                      <Toggle
+                        lightMode={lightMode}
+                        checked={form.bookingAllowClientReschedule}
+                        disabled={!canEditSalonLink}
+                        onChange={(v) => setForm((f) => ({ ...f, bookingAllowClientReschedule: v }))}
+                        title="Cliente pode remarcar"
+                        description="Troca por outro horário vago do mesmo dia."
+                      />
+                      <Toggle
+                        lightMode={lightMode}
+                        checked={form.bookingSuccessGif}
+                        disabled={!canEditSalonLink}
+                        onChange={(v) => setForm((f) => ({ ...f, bookingSuccessGif: v }))}
+                        title="Comemoração ao confirmar"
+                        description="Animação no fim do agendamento."
+                      />
+                    </div>
                     {canEditSalonLink ? (
                       <button
                         type="button"
-                        onClick={() => setView('config')}
-                        className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-bold transition ${
-                          lightMode ? 'text-slate-500 hover:bg-slate-100' : 'text-slate-300 hover:bg-white/10'
-                        }`}
+                        onClick={handleSave}
+                        disabled={saving}
+                        className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-xl text-sm font-bold text-slate-900 disabled:opacity-60 sm:w-auto sm:px-6"
+                        style={{ backgroundColor: ACCENT }}
                       >
-                        <Pencil className="size-3.5" /> Editar
+                        {saving ? 'Salvando…' : 'Salvar atalhos'}
                       </button>
                     ) : null}
-                    <button
-                      type="button"
-                      aria-label="Copiar texto de compartilhamento"
-                      onClick={() => copy(shareMessage, 'text')}
-                      className={`grid size-8 place-items-center rounded-lg transition ${
-                        lightMode ? 'text-slate-500 hover:bg-slate-100' : 'text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {copied === 'text' ? <Check className="size-4 text-emerald-500" /> : <Copy className="size-4" />}
-                    </button>
                   </div>
-                </div>
-                <p className={`whitespace-pre-wrap break-words text-xs leading-relaxed ${mutedText}`}>
-                  {shareMessage}
-                </p>
-              </div>
 
-              {myProfile ? (
-                <div
-                  className={`mt-5 rounded-2xl border p-4 ${
-                    lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#142035]'
-                  }`}
-                >
-                  <h4 className={`text-sm font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
-                    Como o cliente te agenda
-                  </h4>
-                  <p className={`mt-1 text-xs leading-relaxed ${mutedText}`}>
-                    Se você não escolher, segue o padrão do Meu Salão. A escolha vale só para o seu atendimento — não
-                    altera o padrão do estabelecimento.
-                  </p>
-                  <div className="mt-3 grid gap-2" role="radiogroup" aria-label="Como o cliente te agenda">
-                    {(
-                      [
-                        {
-                          id: 'INHERIT' as const,
-                          title: 'Usar padrão do salão',
-                          hint: myProfile.salonQueueMode
-                            ? 'Hoje o salão está em fila dinâmica'
-                            : 'Hoje o salão está em agenda com horário',
-                          Icon: Share2,
-                        },
-                        {
-                          id: 'SCHEDULE' as const,
-                          title: 'Agenda com horário',
-                          hint: 'Cliente marca horário com você',
-                          Icon: CalendarDays,
-                        },
-                        {
-                          id: 'QUEUE' as const,
-                          title: 'Fila dinâmica',
-                          hint: queueFeatureEnabled
-                            ? 'Cliente entra na sua fila sem hora marcada'
-                            : 'Indisponível no plano atual',
-                          Icon: Users,
-                          disabled: !queueFeatureEnabled,
-                        },
-                      ] as const
-                    ).map(({ id, title, hint, Icon, ...rest }) => {
-                      const disabled = 'disabled' in rest ? Boolean(rest.disabled) : false
-                      const selected = attendanceMode === id
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          disabled={disabled || attendanceSaving}
-                          onClick={() => void saveAttendanceMode(id)}
-                          className={`flex w-full items-start gap-3 rounded-xl border-2 p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${attendanceChoiceClass(lightMode, selected)}`}
-                        >
-                          <Icon
-                            className={`mt-0.5 size-4 shrink-0 ${selected ? 'text-indigo-500' : 'text-slate-400'}`}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className={`block text-sm font-semibold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
-                              {title}
-                            </span>
-                            <span className={`mt-0.5 block text-[11px] leading-relaxed ${mutedText}`}>{hint}</span>
-                          </span>
-                          <span
-                            className={`mt-1 grid size-4 shrink-0 place-items-center rounded-full border-2 ${
-                              selected ? 'border-indigo-600 bg-indigo-600' : 'border-slate-300'
+                  <div
+                    className={`rounded-2xl border p-4 ${
+                      lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#142035]'
+                    }`}
+                  >
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <h4 className={`text-sm font-bold ${titleText}`}>Texto de compartilhamento</h4>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {canEditSalonLink ? (
+                          <button
+                            type="button"
+                            onClick={() => setView('config')}
+                            className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-bold transition ${
+                              lightMode ? 'text-slate-500 hover:bg-slate-100' : 'text-slate-300 hover:bg-white/10'
                             }`}
                           >
-                            {selected ? <span className="size-1.5 rounded-full bg-white" /> : null}
-                          </span>
+                            <Pencil className="size-3.5" /> Editar
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          aria-label="Copiar texto de compartilhamento"
+                          onClick={() => copy(shareMessage, 'text')}
+                          className={`grid size-8 place-items-center rounded-lg transition ${
+                            lightMode ? 'text-slate-500 hover:bg-slate-100' : 'text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          {copied === 'text' ? (
+                            <Check className="size-4 text-emerald-500" />
+                          ) : (
+                            <Copy className="size-4" />
+                          )}
                         </button>
-                      )
-                    })}
+                      </div>
+                    </div>
+                    <p className={`whitespace-pre-wrap break-words text-xs leading-relaxed ${mutedText}`}>
+                      {shareMessage}
+                    </p>
                   </div>
-                  <p className={`mt-3 text-[11px] ${mutedText}`}>
-                    Efeito agora:{' '}
-                    <strong className={lightMode ? 'text-slate-700' : 'text-slate-200'}>
-                      {(myProfile.effectiveMode || (attendanceMode === 'QUEUE' ? 'QUEUE' : attendanceMode === 'SCHEDULE' ? 'SCHEDULE' : myProfile.salonQueueMode ? 'QUEUE' : 'SCHEDULE')) === 'QUEUE'
-                        ? 'fila dinâmica'
-                        : 'agenda com horário'}
-                    </strong>
-                    {attendanceSaving ? ' · salvando…' : ''}
-                  </p>
                 </div>
-              ) : null}
+
+                <aside className={`rounded-2xl border p-4 sm:p-5 lg:sticky lg:top-4 ${card}`}>
+                  <h3 className={`text-base font-bold ${titleText}`}>Prévia no celular</h3>
+                  <p className={`mt-1 text-xs ${mutedText}`}>Como o cliente enxerga o link.</p>
+                  <div className="mx-auto mt-4 w-full max-w-[260px]">
+                    <div
+                      className={`overflow-hidden rounded-[2rem] border-4 shadow-xl ${
+                        lightMode ? 'border-slate-900 bg-slate-900' : 'border-slate-600 bg-black'
+                      }`}
+                    >
+                      <div
+                        className="relative px-4 pb-5 pt-10"
+                        style={{
+                          background: `linear-gradient(160deg, color-mix(in srgb, ${ACCENT} 55%, #0b1224), #0b1224 70%)`,
+                        }}
+                      >
+                        <div className="absolute left-1/2 top-2 h-1.5 w-16 -translate-x-1/2 rounded-full bg-white/20" />
+                        <p className="truncate text-center text-sm font-bold text-white">
+                          {salon?.name || 'Sua barbearia'}
+                        </p>
+                        <p className="mt-1 text-center text-[10px] text-white/70">Agende ou entre na fila</p>
+                        <div className="mt-4 space-y-2">
+                          <div
+                            className="rounded-xl px-3 py-2.5 text-center text-xs font-bold text-slate-900"
+                            style={{ backgroundColor: ACCENT }}
+                          >
+                            Agendar horário
+                          </div>
+                          {queueFeatureEnabled || effectiveMode === 'QUEUE' ? (
+                            <div className="rounded-xl border border-white/30 px-3 py-2.5 text-center text-xs font-bold text-white">
+                              Entrar na fila
+                            </div>
+                          ) : null}
+                        </div>
+                        <div className="mt-4 flex justify-center gap-3">
+                          {[MessageCircle, MapPin, Share2].map((Icon, i) => (
+                            <span
+                              key={i}
+                              className="grid size-9 place-items-center rounded-full bg-white/10 text-white"
+                            >
+                              <Icon className="size-3.5" />
+                            </span>
+                          ))}
+                        </div>
+                        <div className="mt-4 rounded-xl bg-white/95 p-3 text-slate-900">
+                          <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Serviços</p>
+                          <div className="mt-2 flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold">Corte masculino</span>
+                            <span className="text-xs font-bold" style={{ color: ACCENT }}>
+                              R$ 45
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <a
+                    href={publicLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-4 inline-flex w-full items-center justify-center gap-1.5 text-sm font-bold"
+                    style={{ color: ACCENT }}
+                  >
+                    Abrir link público
+                  </a>
+                </aside>
+              </div>
+
+              <div
+                id="meu-link-dicas"
+                className="mt-5 flex gap-3 rounded-2xl border px-4 py-3"
+                style={{
+                  borderColor: `color-mix(in srgb, ${ACCENT} 35%, transparent)`,
+                  backgroundColor: `color-mix(in srgb, ${ACCENT} 12%, transparent)`,
+                }}
+              >
+                <Lightbulb className="mt-0.5 size-4 shrink-0" style={{ color: ACCENT }} />
+                <div className={`text-xs leading-relaxed ${lightMode ? 'text-slate-700' : 'text-slate-200'}`}>
+                  <p className="font-bold">Dicas de uso</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                    <li>Divulgue o link no Instagram, WhatsApp e Google.</li>
+                    <li>Mantenha serviços e horários atualizados.</li>
+                    <li>Use o QR Code no balcão e no cartão de visita.</li>
+                  </ul>
+                </div>
+              </div>
             </>
           ) : view === 'qr' ? (
+            <>
+              <p className={`text-xs ${mutedText}`}>QR Code</p>
+              <h2 className={`mb-5 text-3xl font-bold tracking-tight ${titleText}`}>Meu link</h2>
             <div
               className={`rounded-2xl border p-5 text-center ${
                 lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-[#142035]'
@@ -676,8 +965,11 @@ export default function AdminMyLinkPanel({
                 <Download className="size-4" /> Baixar PNG
               </button>
             </div>
+            </>
           ) : (
             <>
+              <p className={`text-xs ${mutedText}`}>Configurar</p>
+              <h2 className={`mb-3 text-3xl font-bold tracking-tight ${titleText}`}>Meu link</h2>
               <p className={`mb-4 text-center text-sm ${mutedText}`}>
                 Ajuste os campos abaixo para configurar parâmetros de seu link.
               </p>
@@ -693,16 +985,18 @@ export default function AdminMyLinkPanel({
 
                 <div>
                   <span className={groupLabel}>Link personalizado</span>
-                  <div className="flex items-stretch">
-                    <span
-                      className={`flex max-w-[45%] items-center truncate rounded-l-xl border border-r-0 px-3 text-xs ${
-                        lightMode
-                          ? 'border-slate-200 bg-slate-100 text-slate-500'
-                          : 'border-slate-600 bg-[#0f1a2c] text-slate-400'
+                  <div
+                    className={`overflow-hidden rounded-xl border ${
+                      lightMode ? 'border-slate-200' : 'border-slate-600'
+                    }`}
+                  >
+                    <p
+                      className={`break-all px-3 py-2 text-[11px] leading-relaxed sm:text-xs ${
+                        lightMode ? 'bg-slate-100 text-slate-500' : 'bg-[#0f1a2c] text-slate-400'
                       }`}
                     >
                       {linkPrefix}
-                    </span>
+                    </p>
                     <input
                       value={form.slug}
                       onChange={(e) =>
@@ -712,10 +1006,17 @@ export default function AdminMyLinkPanel({
                         }))
                       }
                       placeholder="seu-link-de-agendamento"
-                      className={`${inputClass(lightMode)} rounded-l-none`}
+                      className={`${inputClass(lightMode)} rounded-none border-0 border-t ${
+                        lightMode ? 'border-slate-200' : 'border-slate-600'
+                      } focus:ring-0`}
+                      aria-label="Slug do link de agendamento"
                     />
                   </div>
-                  <p className={`mt-1.5 text-xs ${mutedText}`}>
+                  <p className={`mt-1.5 break-all text-xs ${mutedText}`}>
+                    Resultado: {linkPrefix}
+                    <span className={lightMode ? 'text-slate-800' : 'text-slate-200'}>{form.slug || '…'}</span>
+                  </p>
+                  <p className={`mt-1 text-xs ${mutedText}`}>
                     {usesCustomDomain
                       ? 'Você usa domínio próprio: o link compartilhado é a raiz do seu domínio, o nome abaixo vale para os links internos.'
                       : 'Escolha um nome único para o seu link e torne sua página mais profissional.'}
