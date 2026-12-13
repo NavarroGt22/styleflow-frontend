@@ -516,8 +516,11 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
     <div className="space-y-4">
       <div>
         <h3 className={`text-base font-bold sm:text-lg ${lightMode ? 'text-slate-900' : 'text-white'}`}>Assinaturas</h3>
-        <p className={`mt-1 text-xs sm:text-sm ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-          Planos de quantidade para os clientes desta barbearia. Não é a mensalidade do MeuCorteJá. A renovação é uma nova cobrança, por Pix ou cartão, confirmada pelo Mercado Pago — não é débito automático.
+        <p className={`mt-1 text-xs leading-relaxed sm:text-sm ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+          Planos de quantidade para os clientes desta barbearia. Não é a mensalidade do MeuCorteJá.
+          <span className="mt-1 block">
+            A renovação é uma nova cobrança (Pix ou cartão via Mercado Pago) — não é débito automático.
+          </span>
         </p>
       </div>
       {error ? <AdminError message={error} /> : null}
@@ -695,7 +698,10 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
             </div>
             <div>
               <p className={labelClass(lightMode)}>Dias cobertos</p>
-              <p className={`mb-2 text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>Fora desses dias o cliente paga o valor normal do serviço. Ex.: só de segunda a quinta.</p>
+              <p className={`mb-2 text-xs leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                Fora desses dias o cliente paga o valor normal do serviço.
+                <span className="block">Ex.: só de segunda a quinta.</span>
+              </p>
               <div className="flex flex-wrap gap-2">
                 {WEEKDAYS.map((day) => {
                   const on = form.coveredWeekdays.includes(day.value)
@@ -715,10 +721,11 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                 })}
               </div>
             </div>
-            <div>
+            <div className="overflow-visible">
               <p className={labelClass(lightMode)}>Serviços do plano</p>
-              <p className={`mb-2 text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                Marque “Incluir no plano” e ajuste a quantidade com − / +. Desmarcar tira o serviço do plano.
+              <p className={`mb-2 text-xs leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                Marque para incluir no plano e use - / + para a quantidade.
+                <span className="block">Desmarcar remove o serviço do plano.</span>
               </p>
               <div className="space-y-2">
                 {services.map((service) => {
@@ -727,23 +734,29 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                   return (
                     <div
                       key={service.id}
-                      className={`flex flex-wrap items-center gap-2 rounded-xl border px-2.5 py-2 text-sm ${
+                      className={`flex items-start gap-2 rounded-xl border px-2.5 py-2.5 text-sm ${
                         lightMode ? 'border-slate-200' : 'border-slate-600'
                       }`}
                     >
-                      <label className="flex min-w-0 flex-1 items-center gap-2">
+                      <label className="flex min-w-0 flex-1 items-start gap-2">
                         <input
                           type="checkbox"
                           checked={included}
                           onChange={(event) => setServiceIncluded(service.id, event.target.checked)}
+                          className="mt-0.5 shrink-0"
                         />
-                        <span className="truncate">
-                          Incluir no plano · {service.name}
-                          {service.active ? '' : ' (inativo)'}
+                        <span className="min-w-0 break-words leading-snug">
+                          <span className={`block text-[10px] font-semibold uppercase tracking-wide ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                            {included ? 'No plano' : 'Fora do plano'}
+                          </span>
+                          <span className={lightMode ? 'text-slate-900' : 'text-white'}>
+                            {service.name}
+                            {service.active ? '' : ' (inativo)'}
+                          </span>
                         </span>
                       </label>
                       {included ? (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
                           <button
                             type="button"
                             aria-label={`Diminuir ${service.name}`}
@@ -809,8 +822,8 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                 </span>
               </div>
               {plans.length === 0 ? (
-                <p className={`text-sm ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                  Nenhum plano ainda. Crie à esquerda — ele aparece aqui.
+                <p className={`text-sm leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                  Nenhum plano ainda. Crie no formulário acima — ele aparece aqui.
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -829,10 +842,10 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className={`truncate text-sm font-bold ${lightMode ? 'text-slate-900' : 'text-white'}`}>
+                            <p className={`break-words text-sm font-bold leading-snug ${lightMode ? 'text-slate-900' : 'text-white'}`}>
                               {plan.name}
                             </p>
-                            <p className={`text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                            <p className={`mt-0.5 text-xs leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
                               R$ {Number(plan.price).toFixed(2)} / mês · {plan.items.length}{' '}
                               {plan.items.length === 1 ? 'serviço' : 'serviços'}
                             </p>
@@ -851,7 +864,7 @@ export default function AdminSubscriptionsTab({ salonId, lightMode = false }: Ad
                             {active ? 'Ativo' : 'Inativo'}
                           </span>
                         </div>
-                        <p className={`mt-1.5 line-clamp-2 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                        <p className={`mt-1.5 break-words text-[11px] leading-relaxed ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
                           {plan.items.map((item) => `${item.quantity}x ${item.service?.name || 'serviço'}`).join(' · ') ||
                             'Sem serviços'}
                         </p>

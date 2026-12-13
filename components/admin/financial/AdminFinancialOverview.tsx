@@ -162,7 +162,12 @@ export default function AdminFinancialOverview({
   const topSlice = serviceSlices[0] ?? null
 
   const donutGradient = useMemo(() => {
-    if (!serviceSlices.length) return lightMode ? '#e2e8f0' : '#334155'
+    if (!serviceSlices.length) {
+      // Anel vazio com contraste no tema escuro (antes sumia no card).
+      const track = lightMode ? '#e2e8f0' : '#475569'
+      const mark = lightMode ? '#cbd5e1' : '#64748b'
+      return `conic-gradient(${mark} 0% 8%, ${track} 8% 100%)`
+    }
     let cursor = 0
     const parts = serviceSlices.map((slice) => {
       const start = cursor
@@ -239,18 +244,25 @@ export default function AdminFinancialOverview({
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      {/* Período curto — sempre visível (Hoje / Semana / Mês) */}
+      <div
+        className={`grid grid-cols-2 gap-1.5 rounded-xl border p-1.5 sm:inline-flex sm:grid-cols-none ${
+          lightMode ? 'border-slate-200 bg-slate-50' : 'border-slate-600 bg-[#142035]'
+        }`}
+        role="group"
+        aria-label="Período do faturamento"
+      >
         {presets.map((preset) => (
           <button
             key={preset.id}
             type="button"
             onClick={preset.onSelect}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+            className={`min-h-10 rounded-lg px-3 py-2 text-xs font-bold transition sm:min-h-0 sm:py-1.5 ${
               preset.selected
-                ? 'border-transparent text-slate-900'
+                ? 'text-slate-900 shadow-sm'
                 : lightMode
-                  ? 'border-slate-200 text-slate-600'
-                  : 'border-slate-600 text-slate-300'
+                  ? 'text-slate-600 hover:bg-white'
+                  : 'text-slate-300 hover:bg-slate-800/80'
             }`}
             style={preset.selected ? { backgroundColor: ACCENT } : undefined}
           >
@@ -261,13 +273,16 @@ export default function AdminFinancialOverview({
           <button
             type="button"
             onClick={onOpenDateFilter}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+            className={`min-h-10 rounded-lg border px-3 py-2 text-xs font-semibold sm:min-h-0 sm:py-1.5 ${
               lightMode ? 'border-slate-200 text-slate-600' : 'border-slate-600 text-slate-300'
             }`}
           >
             Personalizado
           </button>
         ) : null}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
         {isOwner && onOpenProfessionalPicker ? (
           <button
             type="button"
@@ -290,7 +305,7 @@ export default function AdminFinancialOverview({
         </button>
       </div>
 
-      <p className={`text-xs ${muted}`}>Período: {periodLabel}</p>
+      <p className={`text-xs leading-relaxed ${muted}`}>Período: {periodLabel}</p>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {[
@@ -310,27 +325,31 @@ export default function AdminFinancialOverview({
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]">
         <div className={`rounded-2xl border p-4 shadow-sm sm:p-5 ${card}`}>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h4 className={`text-base font-bold ${title}`}>Faturamento por período</h4>
-            <div className={`inline-flex rounded-lg border p-1 ${lightMode ? 'border-slate-200' : 'border-slate-600'}`}>
-              {(['diario', 'semanal'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => changeChartMode(mode)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold ${
-                    chartMode === mode ? 'text-slate-900' : muted
-                  }`}
-                  style={chartMode === mode ? { backgroundColor: ACCENT } : undefined}
-                >
-                  {mode === 'diario' ? 'Diário' : 'Semanal'}
-                </button>
-              ))}
-            </div>
+          <h4 className={`text-base font-bold ${title}`}>Faturamento por período</h4>
+          <div
+            className={`mt-3 grid grid-cols-2 gap-1 rounded-xl border p-1 ${
+              lightMode ? 'border-slate-200 bg-slate-50' : 'border-slate-600 bg-[#142035]'
+            }`}
+            role="group"
+            aria-label="Visão do gráfico"
+          >
+            {(['diario', 'semanal'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => changeChartMode(mode)}
+                className={`min-h-10 rounded-lg px-3 py-2 text-xs font-bold transition ${
+                  chartMode === mode ? 'text-slate-900 shadow-sm' : muted
+                }`}
+                style={chartMode === mode ? { backgroundColor: ACCENT } : undefined}
+              >
+                {mode === 'diario' ? 'Diário' : 'Semanal'}
+              </button>
+            ))}
           </div>
-          <div className="mb-4 flex flex-wrap items-end gap-2">
-            <p className={`text-3xl font-bold tabular-nums ${title}`}>{money(revenue)}</p>
-            <p className={`pb-1 text-xs ${muted}`}>{scopeLabel}</p>
+          <div className="mb-4 mt-4 flex flex-wrap items-end gap-x-2 gap-y-1">
+            <p className={`text-2xl font-bold tabular-nums sm:text-3xl ${title}`}>{money(revenue)}</p>
+            <p className={`pb-0.5 text-xs leading-relaxed ${muted}`}>{scopeLabel}</p>
           </div>
 
           {chartMode === 'diario' && daily ? (
@@ -368,19 +387,22 @@ export default function AdminFinancialOverview({
 
         <div className={`rounded-2xl border p-4 shadow-sm sm:p-5 ${card}`}>
           <h4 className={`text-base font-bold ${title}`}>Resumo dos serviços</h4>
-          <p className={`mt-1 text-xs ${muted}`}>Participação e faturamento por tipo de atendimento</p>
-          <div className="mt-5 flex flex-col items-center gap-5 sm:flex-row sm:items-start">
+          <p className={`mt-1 text-xs leading-relaxed ${muted}`}>
+            Participação e faturamento por tipo de atendimento
+          </p>
+          <div className="mt-5 flex flex-col items-center gap-5">
             <div
-              className="relative grid size-40 shrink-0 place-items-center rounded-full"
+              className="relative mx-auto flex size-44 shrink-0 items-center justify-center rounded-full"
               style={{ background: donutGradient }}
+              aria-label={`${appointments} atendimentos no período`}
             >
               <div
-                className={`grid size-24 place-items-center rounded-full text-center shadow-inner ${
-                  lightMode ? 'bg-white' : 'bg-slate-900'
+                className={`flex size-[7.25rem] flex-col items-center justify-center rounded-full text-center shadow-inner ${
+                  lightMode ? 'bg-white' : 'bg-[#0f1a2c]'
                 }`}
               >
-                <p className={`text-2xl font-bold tabular-nums ${title}`}>{appointments}</p>
-                <p className={`text-[10px] leading-tight ${muted}`}>
+                <p className={`text-3xl font-bold tabular-nums leading-none ${title}`}>{appointments}</p>
+                <p className={`mt-1.5 px-2 text-[10px] leading-snug ${muted}`}>
                   {appointments === 1 ? 'atendimento' : 'atendimentos'}
                 </p>
               </div>
@@ -395,7 +417,9 @@ export default function AdminFinancialOverview({
                         style={{ backgroundColor: slice.color }}
                       />
                       <span className="min-w-0">
-                        <span className={`block truncate font-semibold ${title}`}>{slice.name}</span>
+                        <span className={`block break-words font-semibold leading-snug ${title}`}>
+                          {slice.name}
+                        </span>
                         <span className={`block text-[11px] tabular-nums ${muted}`}>
                           {slice.count}× · {money(slice.gross)}
                         </span>
@@ -410,7 +434,9 @@ export default function AdminFinancialOverview({
                   </li>
                 ))
               ) : (
-                <li className={`text-sm ${muted}`}>Nenhum serviço no período.</li>
+                <li className={`text-center text-sm leading-relaxed ${muted}`}>
+                  Nenhum serviço no período.
+                </li>
               )}
             </ul>
           </div>
