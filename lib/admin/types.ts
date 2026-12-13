@@ -266,6 +266,8 @@ export type AdminTabProps = {
   /** `fila` ainda é aceito e redireciona para Funcionamento (`expediente`). */
   initialSalonSubTab?: 'general' | 'temas' | 'expediente' | 'comissao' | 'fila'
   onNavigateTab?: (tab: AdminTab, options?: { salonSubTab?: 'general' | 'temas' | 'expediente' | 'comissao' | 'fila' }) => void
+  /** Abre o painel Meu Link (modalidade individual do barbeiro). */
+  onOpenMyLink?: () => void
 }
 
 export type QueueWhatsAppDispatchEvent = 'QUEUE_POSITION' | 'QUEUE_NEXT' | 'QUEUE_CALLED'

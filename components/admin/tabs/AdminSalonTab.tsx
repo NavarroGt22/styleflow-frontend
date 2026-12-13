@@ -623,7 +623,13 @@ export default function AdminSalonTab({
       </div>
 
       {subTab === 'general' ? (
-        <form key="general" onSubmit={handleSubmit} className="salon-panel space-y-4">
+        <form key="general" onSubmit={handleSubmit} className="salon-panel space-y-3">
+          <div className="flex justify-end">
+            <AdminButton type="submit" disabled={saving} className="salon-press h-10">
+              <Save className="size-4" />
+              {saving ? 'Salvando...' : 'Salvar alterações'}
+            </AdminButton>
+          </div>
           <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
             {[
               {
@@ -1150,15 +1156,19 @@ export default function AdminSalonTab({
 
         <form onSubmit={handleSubmit} className={sectionClass(lightMode)}>
           {subTab === 'temas' ? (
-            <div className="space-y-5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
+            <div className="space-y-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
                   <h4 className={`text-base font-bold ${title}`}>Estilo e temas</h4>
-                  <p className={`mt-1 text-sm ${muted}`}>
+                  <p className={`mt-0.5 text-sm ${muted}`}>
                     Cores, logo e capa da página pública — o que o cliente vê no link.
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <AdminButton type="submit" disabled={saving} className="salon-press h-10">
+                    <Save className="size-4" />
+                    {saving ? 'Salvando...' : 'Salvar'}
+                  </AdminButton>
                   <button
                     type="button"
                     onClick={() =>
@@ -1404,12 +1414,18 @@ export default function AdminSalonTab({
           ) : null}
 
           {subTab === 'expediente' ? (
-            <div className="space-y-5">
-              <div>
-                <h4 className={`text-base font-bold ${title}`}>Funcionamento</h4>
-                <p className={`mt-1 text-sm ${muted}`}>
-                  Horários, modalidade (agenda/fila), regras e geofence. A fila do dia fica na aba Fila do menu.
-                </p>
+            <div className="space-y-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <h4 className={`text-base font-bold ${title}`}>Funcionamento</h4>
+                  <p className={`mt-0.5 text-sm ${muted}`}>
+                    Horários, modalidade (agenda/fila), regras e geofence. A fila do dia fica na aba Fila do menu.
+                  </p>
+                </div>
+                <AdminButton type="submit" disabled={saving} className="salon-press h-10 shrink-0">
+                  <Save className="size-4" />
+                  {saving ? 'Salvando...' : 'Salvar'}
+                </AdminButton>
               </div>
 
               <div
@@ -1625,12 +1641,18 @@ export default function AdminSalonTab({
           ) : null}
 
           {subTab === 'comissao' ? (
-            <div className="space-y-5">
-              <div>
-                <h4 className={`text-base font-bold ${title}`}>Pagamentos e comissões</h4>
-                <p className={`mt-1 text-sm ${muted}`}>
-                  Entrada online e comissão de produtos. Pix/cartão vêm do gateway (Mercado Pago).
-                </p>
+            <div className="space-y-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <h4 className={`text-base font-bold ${title}`}>Pagamentos e comissões</h4>
+                  <p className={`mt-0.5 text-sm ${muted}`}>
+                    Entrada online e comissão de produtos. Pix/cartão vêm do gateway (Mercado Pago).
+                  </p>
+                </div>
+                <AdminButton type="submit" disabled={saving} className="salon-press h-10 shrink-0">
+                  <Save className="size-4" />
+                  {saving ? 'Salvando...' : 'Salvar'}
+                </AdminButton>
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
@@ -1723,8 +1745,9 @@ export default function AdminSalonTab({
             </div>
           ) : null}
 
-          <div className="mt-4 flex justify-end sm:mt-6">
-            <AdminButton type="submit" disabled={saving} className="salon-press">
+          <div className="mt-3 flex justify-end border-t border-slate-700/60 pt-3 sm:mt-4">
+            <AdminButton type="submit" disabled={saving} className="salon-press h-10">
+              <Save className="size-4" />
               {saving ? 'Salvando...' : 'Salvar Configurações'}
             </AdminButton>
           </div>

@@ -1,6 +1,6 @@
 'use client'
 
-import { Clock } from 'lucide-react'
+import { Clock, Settings } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AdminCheckoutModal from '../AdminCheckoutModal'
 import QueuePermanentQrCard from '../QueuePermanentQrCard'
@@ -159,7 +159,13 @@ function entryDuration(entry: QueueEntry) {
   return entry.appointment?.service?.duration || entry.serviceDuration || entry.service?.duration || 30
 }
 
-export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, onNavigateTab }: AdminTabProps) {
+export default function AdminQueueTab({
+  salonId,
+  lightMode = false,
+  salonSlug,
+  onNavigateTab,
+  onOpenMyLink,
+}: AdminTabProps) {
   const { confirm, confirmDialog } = useConfirm(lightMode)
   const sessionUser = getSessionUser()
   const isReceptionist = sessionUser?.role === 'RECEPTIONIST'
@@ -235,10 +241,13 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
       setProfessionals(team)
       setServices(svc.filter((s) => s.active))
       if (myProfile?.id) setMyProfessionalId(myProfile.id)
+      const queuePros = team.filter((pro) => isEffectiveQueueMode(pro, salonData))
       const preferredId =
         (!isOwner && !isReceptionist && myProfile?.id && team.some((pro) => pro.id === myProfile.id)
           ? myProfile.id
           : null) ||
+        (isOwner || isReceptionist ? queuePros[0]?.id || team[0]?.id || '' : '') ||
+        queuePros[0]?.id ||
         team[0]?.id ||
         ''
       if (!selectedProf && preferredId) setSelectedProf(preferredId)
@@ -483,50 +492,18 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
     return error ? <AdminError message={error} /> : <AdminLoading lightMode={lightMode} />
   }
 
-  if (!selectedInQueueMode) {
-    const isSelf = Boolean(myProfessionalId && selectedProf === myProfessionalId)
-    return (
-      <div className="space-y-8">
-        <div
-          className={`rounded-2xl border p-8 text-center shadow-sm ${
-            lightMode ? 'border-gray-100 bg-white' : 'border-slate-700 bg-slate-800'
-          }`}
-        >
-          <Clock className="mx-auto mb-4 size-12 text-slate-400" />
-          <h2 className={`mb-2 text-xl font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>
-            Fila dinâmica indisponível neste contexto
-          </h2>
-          <p className={`mx-auto mb-6 max-w-md text-sm ${lightMode ? 'text-gray-500' : 'text-slate-400'}`}>
-            {isSelf
-              ? 'Seu atendimento está em agenda com horário (ou herdando o padrão do salão). Em Meu link, escolha “Fila dinâmica” para atender sem hora marcada — isso não altera o padrão do estabelecimento.'
-              : salon?.queueMode
-                ? 'O profissional selecionado está em agenda com horário. Escolha outro barbeiro ou peça que ele altere a modalidade em Meu link.'
-                : 'O padrão do salão está em agenda. O dono pode ativar a fila em Meu Salão, ou o barbeiro pode escolher “Fila dinâmica” no próprio Meu link.'}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {isOwner ? (
-              <AdminButton onClick={() => onNavigateTab?.('salao', { salonSubTab: 'expediente' })}>
-                Ir para Configurações do Salão
-              </AdminButton>
-            ) : null}
-            {professionals.length > 1 ? (
-              <select
-                value={selectedProf}
-                onChange={(e) => setSelectedProf(e.target.value)}
-                className={inputClass(lightMode)}
-              >
-                {professionals.map((pro) => (
-                  <option key={pro.id} value={pro.id}>
-                    {pro.user?.name || 'Profissional'}
-                    {isEffectiveQueueMode(pro, salon) ? ' · fila' : ' · agenda'}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-          </div>
-        </div>
-      </div>
+  const isSelfSelected = Boolean(myProfessionalId && selectedProf === myProfessionalId)
+  const anyProfessionalInQueue = professionals.some((pro) => isEffectiveQueueMode(pro, salon))
+  const salonSupportsQueue = Boolean(salon.queueMode) || anyProfessionalInQueue
+  const canManageQueueSettings = isOwner || isReceptionist
+
+  function openQueueSettings() {
+    setSettingsOpenTime(salon?.queueOpenTime || salon?.openTime || '09:00')
+    setSettingsCutoff(salon?.queueEntryCutoffTime || salon?.closeTime || '19:00')
+    setSettingsMaxWaiting(
+      salon?.queueMaxWaiting != null && salon.queueMaxWaiting > 0 ? String(salon.queueMaxWaiting) : '',
     )
+    setSettingsOpen(true)
   }
 
   return (
@@ -537,135 +514,215 @@ export default function AdminQueueTab({ salonId, lightMode = false, salonSlug, o
         </div>
       ) : null}
 
-      <div
-        className={`mb-5 rounded-2xl border p-4 shadow-sm ${
-          lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-slate-900/60'
-        }`}
-      >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:gap-4">
-          <div className="min-w-0 flex-1">
-            <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">
-              Selecionar profissional
-            </label>
-            <select
-              value={selectedProf}
-              onChange={(e) => setSelectedProf(e.target.value)}
-              className={inputClass(lightMode)}
-            >
-              <option value="" disabled>
-                Selecione um profissional
-              </option>
-              {professionals.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.user?.name}
-                  {isEffectiveQueueMode(p, salon) ? ' · fila' : ' · agenda'}
-                </option>
-              ))}
-            </select>
-          </div>
-          {salon.queueAllowClientView !== false && publicUrl ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2 sm:pb-0.5">
-              <AdminButton
-                type="button"
-                className="h-11 text-xs"
-                onClick={() => {
-                  void navigator.clipboard.writeText(publicUrl)
-                }}
-              >
-                Copiar link da fila
-              </AdminButton>
-            </div>
-          ) : null}
-        </div>
-        {isReceptionist ? (
-          <p className={`mt-2 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
-            Atendimento: você opera a fila de qualquer barbeiro do salão.
-          </p>
-        ) : null}
-        {salon.queueAllowClientView !== false && publicUrl ? (
-          <details className="mt-3">
-            <summary
-              className={`cursor-pointer text-xs font-semibold ${
-                lightMode ? 'text-slate-600' : 'text-slate-400'
-              }`}
-            >
-              QR Code permanente
-            </summary>
-            <div className="mt-3">
-              <QueuePermanentQrCard
-                url={publicUrl}
-                salonName={salon.name}
-                lightMode={lightMode}
-                description="Imprima uma vez — o mesmo QR vale ao fechar e reabrir a fila."
-              />
-            </div>
-          </details>
-        ) : null}
-      </div>
-
-      {!selectedProf ? (
-        <AdminEmpty lightMode={lightMode} text="Selecione um profissional da equipe acima para gerenciar a fila." />
-      ) : !session ? (
+      {!salonSupportsQueue ? (
         <div
-          className={`flex flex-col items-center rounded-2xl border p-12 text-center shadow-sm ${
+          className={`rounded-2xl border p-8 text-center shadow-sm ${
             lightMode ? 'border-gray-100 bg-white' : 'border-slate-700 bg-slate-800'
           }`}
         >
-          <Clock className="mb-4 size-10 text-slate-400" />
-          <h3 className={`mb-2 font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>Fila Fechada</h3>
-          <p className="mb-6 max-w-sm text-sm text-slate-500">
-            Não há nenhuma sessão de fila de hoje aberta para este profissional no momento.
+          <Clock className="mx-auto mb-4 size-12 text-slate-400" />
+          <h2 className={`mb-2 text-xl font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>
+            Fila dinâmica desligada no salão
+          </h2>
+          <p className={`mx-auto mb-6 max-w-md text-sm ${lightMode ? 'text-gray-500' : 'text-slate-400'}`}>
+            O padrão do estabelecimento está em agenda e nenhum barbeiro escolheu fila no Meu Link. Ative a
+            fila em Meu Salão (padrão) ou em Meu Link (só o seu atendimento).
           </p>
-          <AdminButton onClick={() => loadSession(selectedProf)} disabled={working}>
-            Abrir Fila de Hoje
-          </AdminButton>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {isOwner ? (
+              <AdminButton onClick={() => onNavigateTab?.('salao', { salonSubTab: 'expediente' })}>
+                Ir para Configurações do Salão
+              </AdminButton>
+            ) : null}
+            {onOpenMyLink ? (
+              <AdminButton type="button" onClick={onOpenMyLink}>
+                Abrir Meu Link
+              </AdminButton>
+            ) : null}
+          </div>
         </div>
       ) : (
-        <AdminQueueBoard
-          lightMode={lightMode}
-          session={session}
-          waiting={waiting}
-          activeEntry={activeEntry}
-          queuePaused={queuePaused}
-          queueClosed={queueClosed}
-          working={working}
-          professionalName={selectedProfessional?.user?.name}
-          openTime={salon.queueOpenTime || salon.openTime}
-          entryCutoffTime={salon.queueEntryCutoffTime}
-          maxWaiting={salon.queueMaxWaiting}
-          onAddClient={() => setWalkInOpen(true)}
-          onPause={() => void handlePause()}
-          onResume={() => void runQueueControl('resume')}
-          onCloseQueue={() => void handleCloseQueue()}
-          onReopenQueue={() => void runQueueControl('reopen')}
-          onCallNext={() => void handleStartNext()}
-          onFinishActive={() => activeEntry && openCheckout(activeEntry, 'complete')}
-          onSkip={(entryId) => void handleSkip(entryId)}
-          onReorder={(entryId, pos) => void handleReorder(entryId, pos)}
-          onOpenSettings={
-            isOwner || isReceptionist
-              ? () => {
-                  setSettingsOpenTime(salon.queueOpenTime || salon.openTime || '09:00')
-                  setSettingsCutoff(salon.queueEntryCutoffTime || salon.closeTime || '19:00')
-                  setSettingsMaxWaiting(
-                    salon.queueMaxWaiting != null && salon.queueMaxWaiting > 0
-                      ? String(salon.queueMaxWaiting)
-                      : '',
-                  )
-                  setSettingsOpen(true)
-                }
-              : undefined
-          }
-          whatsappBadge={(entryId) => (
-            <QueueWhatsAppStatusBadge
-              dispatch={latestDispatchForEntry(recentDispatches, entryId)}
+        <>
+          <div
+            className={`mb-5 rounded-2xl border p-4 shadow-sm ${
+              lightMode ? 'border-slate-200 bg-white' : 'border-slate-700 bg-slate-900/60'
+            }`}
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:gap-4">
+              <div className="min-w-0 flex-1">
+                <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Selecionar profissional
+                </label>
+                <select
+                  value={selectedProf}
+                  onChange={(e) => setSelectedProf(e.target.value)}
+                  className={inputClass(lightMode)}
+                >
+                  <option value="" disabled>
+                    Selecione um profissional
+                  </option>
+                  {professionals.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.user?.name}
+                      {isEffectiveQueueMode(p, salon) ? ' · fila' : ' · agenda'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {salon.queueAllowClientView !== false && publicUrl ? (
+                <div className="flex shrink-0 flex-wrap items-center gap-2 sm:pb-0.5">
+                  <AdminButton
+                    type="button"
+                    className="h-11 text-xs"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(publicUrl)
+                    }}
+                  >
+                    Copiar link da fila
+                  </AdminButton>
+                </div>
+              ) : null}
+            </div>
+            {isOwner || isReceptionist ? (
+              <p className={`mt-2 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                Meu Link é individual: você pode operar a fila de quem está em fila dinâmica, mesmo se o seu
+                próprio link estiver em agenda.
+              </p>
+            ) : null}
+            {salon.queueAllowClientView !== false && publicUrl ? (
+              <details className="mt-3">
+                <summary
+                  className={`cursor-pointer text-xs font-semibold ${
+                    lightMode ? 'text-slate-600' : 'text-slate-400'
+                  }`}
+                >
+                  QR Code permanente
+                </summary>
+                <div className="mt-3">
+                  <QueuePermanentQrCard
+                    url={publicUrl}
+                    salonName={salon.name}
+                    lightMode={lightMode}
+                    description="Imprima uma vez — o mesmo QR vale ao fechar e reabrir a fila."
+                  />
+                </div>
+              </details>
+            ) : null}
+          </div>
+
+          {!selectedProf ? (
+            <AdminEmpty
               lightMode={lightMode}
+              text="Selecione um profissional da equipe acima para gerenciar a fila."
+            />
+          ) : !selectedInQueueMode ? (
+            <div
+              className={`flex flex-col items-center rounded-2xl border p-10 text-center shadow-sm ${
+                lightMode ? 'border-gray-100 bg-white' : 'border-slate-700 bg-slate-800'
+              }`}
+            >
+              <Clock className="mb-4 size-10 text-slate-400" />
+              <h3 className={`mb-2 font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>
+                Este barbeiro está em agenda
+              </h3>
+              <p className={`mb-6 max-w-md text-sm ${lightMode ? 'text-gray-500' : 'text-slate-400'}`}>
+                {isSelfSelected
+                  ? 'Seu Meu Link está em agendamento. Para abrir a sua fila, escolha “Fila dinâmica” no Meu Link — isso não altera o padrão do salão nem o link dos outros.'
+                  : 'O profissional selecionado está em agenda com horário. Escolha outro barbeiro com “· fila” ou peça que ele altere a modalidade no próprio Meu Link.'}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {canManageQueueSettings ? (
+                  <button
+                    type="button"
+                    onClick={openQueueSettings}
+                    className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold ${
+                      lightMode
+                        ? 'border-slate-300 text-slate-700 hover:bg-slate-50'
+                        : 'border-slate-600 text-slate-200 hover:bg-slate-700/50'
+                    }`}
+                  >
+                    <Settings className="size-4" />
+                    Configurações
+                  </button>
+                ) : null}
+                {isSelfSelected && onOpenMyLink ? (
+                  <AdminButton type="button" onClick={onOpenMyLink}>
+                    Abrir Meu Link
+                  </AdminButton>
+                ) : null}
+                {!isSelfSelected && anyProfessionalInQueue ? (
+                  <p className={`w-full text-xs ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                    Use o seletor acima para trocar para um barbeiro em fila.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          ) : !session ? (
+            <div
+              className={`flex flex-col items-center rounded-2xl border p-12 text-center shadow-sm ${
+                lightMode ? 'border-gray-100 bg-white' : 'border-slate-700 bg-slate-800'
+              }`}
+            >
+              <Clock className="mb-4 size-10 text-slate-400" />
+              <h3 className={`mb-2 font-bold ${lightMode ? 'text-gray-900' : 'text-white'}`}>Fila Fechada</h3>
+              <p className="mb-6 max-w-sm text-sm text-slate-500">
+                Não há nenhuma sessão de fila de hoje aberta para este profissional no momento.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {canManageQueueSettings ? (
+                  <button
+                    type="button"
+                    onClick={openQueueSettings}
+                    className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold ${
+                      lightMode
+                        ? 'border-slate-300 text-slate-700 hover:bg-slate-50'
+                        : 'border-slate-600 text-slate-200 hover:bg-slate-700/50'
+                    }`}
+                  >
+                    <Settings className="size-4" />
+                    Configurações
+                  </button>
+                ) : null}
+                <AdminButton onClick={() => loadSession(selectedProf)} disabled={working}>
+                  Abrir Fila de Hoje
+                </AdminButton>
+              </div>
+            </div>
+          ) : (
+            <AdminQueueBoard
+              lightMode={lightMode}
+              session={session}
+              waiting={waiting}
+              activeEntry={activeEntry}
+              queuePaused={queuePaused}
+              queueClosed={queueClosed}
+              working={working}
+              professionalName={selectedProfessional?.user?.name}
+              openTime={salon.queueOpenTime || salon.openTime}
+              entryCutoffTime={salon.queueEntryCutoffTime}
+              maxWaiting={salon.queueMaxWaiting}
+              onAddClient={() => setWalkInOpen(true)}
+              onPause={() => void handlePause()}
+              onResume={() => void runQueueControl('resume')}
+              onCloseQueue={() => void handleCloseQueue()}
+              onReopenQueue={() => void runQueueControl('reopen')}
+              onCallNext={() => void handleStartNext()}
+              onFinishActive={() => activeEntry && openCheckout(activeEntry, 'complete')}
+              onSkip={(entryId) => void handleSkip(entryId)}
+              onReorder={(entryId, pos) => void handleReorder(entryId, pos)}
+              onOpenSettings={canManageQueueSettings ? openQueueSettings : undefined}
+              whatsappBadge={(entryId) => (
+                <QueueWhatsAppStatusBadge
+                  dispatch={latestDispatchForEntry(recentDispatches, entryId)}
+                  lightMode={lightMode}
+                />
+              )}
+              entryName={entryName}
+              entryService={entryService}
+              entryDuration={entryDuration}
             />
           )}
-          entryName={entryName}
-          entryService={entryService}
-          entryDuration={entryDuration}
-        />
+        </>
       )}
 
       {settingsOpen ? (

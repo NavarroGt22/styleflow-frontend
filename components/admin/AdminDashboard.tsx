@@ -678,6 +678,7 @@ export default function AdminDashboard({
                     salonSlug={salonSlug}
                     lightMode={lightMode}
                     onNavigateTab={handleNavigateTab}
+                    onOpenMyLink={() => setMyLinkOpen(true)}
                   />
                 )}
                 {activeTab === 'crm' && canRenderTab('crm') && (
