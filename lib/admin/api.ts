@@ -618,6 +618,8 @@ export type WhatsAppDispatchRow = {
   eventLabel: string
   ok: boolean
   reason: string | null
+  /** Número completo (dígitos) quando o admin pode ver. */
+  toPhone?: string | null
   toPhoneMasked: string | null
   senderInstance: string | null
   senderSource: string | null

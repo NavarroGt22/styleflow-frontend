@@ -29,6 +29,8 @@ const REASON_HINTS: Record<string, string> = {
   INVALID_PHONE: 'Telefone inválido.',
   GATEWAY_ERROR: 'Erro no gateway / Evolution.',
   EVOLUTION_NOT_CONNECTED: 'WhatsApp desconectado na Evolution.',
+  SALON_WHATSAPP_INSTANCE_MISSING: 'Instância Evolution do salão não configurada.',
+  WHATSAPP_INSTANCE_REQUIRED: 'Instância Evolution obrigatória no disparo.',
   PENDING: 'Ainda em processamento.',
 }
 
@@ -50,6 +52,21 @@ function formatWhen(iso: string): string {
   } catch {
     return iso
   }
+}
+
+/** Exibe o telefone completo do cliente no histórico de disparos. */
+function formatDispatchPhone(row: WhatsAppDispatchRow): string {
+  const digits = String(row.toPhone || '').replace(/\D/g, '')
+  if (digits.length >= 10) {
+    const local = digits.length > 11 ? digits.slice(-11) : digits
+    const ddd = local.slice(0, 2)
+    const rest = local.slice(2)
+    if (rest.length === 9) return `(${ddd}) ${rest.slice(0, 5)}-${rest.slice(5)}`
+    if (rest.length === 8) return `(${ddd}) ${rest.slice(0, 4)}-${rest.slice(4)}`
+    return `(${ddd}) ${rest}`
+  }
+  if (digits.length > 0) return digits
+  return row.toPhoneMasked || '—'
 }
 
 export default function AdminWhatsAppDispatchesPanel({
@@ -296,8 +313,8 @@ function DispatchRow({ row, lightMode }: { row: WhatsAppDispatchRow; lightMode: 
           {row.senderSource ? ` · ${row.senderSource}` : ''}
         </p>
       </td>
-      <td className={`px-2 py-2.5 font-mono text-xs ${lightMode ? 'text-slate-600' : 'text-slate-300'}`}>
-        {row.toPhoneMasked || '—'}
+      <td className={`whitespace-nowrap px-2 py-2.5 font-mono text-xs tabular-nums ${lightMode ? 'text-slate-600' : 'text-slate-300'}`}>
+        {formatDispatchPhone(row)}
       </td>
       <td className="px-2 py-2.5">
         {row.ok ? (
