@@ -9,6 +9,10 @@ import { useTenantBranding, useTenantFavicon, type TenantBranding } from '@/lib/
 import { PRODUCT_NAME, PRODUCT_NAME_UPPER } from '@/lib/brand';
 import { apiUrl, wsUrl } from '@/lib/client/config';
 import { isCustomDomainHost } from '@/lib/client/domains';
+import {
+  brandingToTenant,
+  type SalonPublicBranding,
+} from '@/lib/client/salon-branding';
 import { getClientGeolocation } from '@/lib/client/geolocation';
 import BookingDateTimePicker from '@/components/client/BookingDateTimePicker';
 import { ClientSalonError, ClientSalonLoading, clientBrandStyles } from '@/components/client/ClientSalonShell';
@@ -193,11 +197,27 @@ function GuestLoginRedirect({ loginPath }: { loginPath: string }) {
   return <ClientSalonLoading message="Abrindo agendamento..." />
 }
 
-export default function PublicSalonPage() {
+export default function PublicSalonPage({
+  initialBranding = null,
+}: {
+  initialBranding?: SalonPublicBranding | null
+}) {
   const params = useParams<{ salonSlug?: string }>();
   const salonSlug = params?.salonSlug;
   const router = useRouter();
-  const [data, setData] = useState<any>(null);
+  const ssrTenant = initialBranding ? brandingToTenant(initialBranding) : null
+  const [data, setData] = useState<any>(() =>
+    ssrTenant
+      ? {
+          tenant: ssrTenant,
+          salon: {
+            id: initialBranding?.salonId,
+            name: initialBranding?.salonName,
+            slug: initialBranding?.salonSlug,
+          },
+        }
+      : null,
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<any>(() => readClientSession());
@@ -313,10 +333,20 @@ export default function PublicSalonPage() {
     originalPrice: number;
   } | null>(null);
 
-  const { brandName, primaryColor: tenantColor, logoUrl, faviconUrl } = useTenantBranding(data?.tenant);
+  const { brandName, primaryColor: tenantColor, logoUrl, faviconUrl } = useTenantBranding(
+    data?.tenant,
+    {
+      salonContext: Boolean(salonSlug),
+      fallbackBrandName: initialBranding?.brandName || initialBranding?.salonName || '',
+    },
+  );
   useTenantFavicon(faviconUrl || logoUrl || null);
   // A cor do link é só desta página; sem ela, cai na cor da marca do tenant
-  const primaryColor = (data?.salon?.bookingPrimaryColor as string | undefined) || tenantColor;
+  const primaryColor =
+    (data?.salon?.bookingPrimaryColor as string | undefined) ||
+    tenantColor ||
+    initialBranding?.primaryColor ||
+    undefined;
 
   useEffect(() => {
     const sessionUser = readClientSession();
@@ -1668,7 +1698,16 @@ export default function PublicSalonPage() {
   }, [data?.salon?.id]);
 
   if (loading) {
-    return <ClientSalonLoading accent={primaryColor || '#d5a85c'} />;
+    return (
+      <ClientSalonLoading
+        accent={primaryColor || initialBranding?.primaryColor || '#d5a85c'}
+        message={
+          brandName
+            ? `Abrindo ${brandName}...`
+            : 'Carregando painel...'
+        }
+      />
+    );
   }
 
   if (error || !data) {

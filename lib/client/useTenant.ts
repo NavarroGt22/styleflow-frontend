@@ -20,11 +20,16 @@ export type TenantBranding = {
 
 export { isCustomDomainHost, extractTenantSubdomain }
 
-export function useTenantBranding(tenant?: TenantBranding | null) {
+export function useTenantBranding(
+  tenant?: TenantBranding | null,
+  opts?: { fallbackBrandName?: string | null; salonContext?: boolean },
+) {
   return useMemo(() => {
     if (!tenant) {
+      // Em página de salão, nunca mostrar MeuCorteJá enquanto a marca carrega.
+      const waitingSalon = opts?.salonContext || Boolean(opts?.fallbackBrandName)
       return {
-        brandName: PRODUCT_NAME,
+        brandName: waitingSalon ? opts?.fallbackBrandName || '' : PRODUCT_NAME,
         primaryColor: undefined as string | undefined,
         logoUrl: undefined as string | undefined,
         faviconUrl: undefined as string | undefined,
@@ -40,7 +45,7 @@ export function useTenantBranding(tenant?: TenantBranding | null) {
       heroImageUrl: tenant.heroImageUrl || undefined,
       lpSinceYear: tenant.lpSinceYear || undefined,
     }
-  }, [tenant])
+  }, [tenant, opts?.fallbackBrandName, opts?.salonContext])
 }
 
 function upsertFaviconLink(rel: string, href: string, type: string) {

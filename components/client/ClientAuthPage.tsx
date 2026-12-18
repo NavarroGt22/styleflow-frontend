@@ -6,15 +6,21 @@ import { useParams, useRouter } from 'next/navigation'
 import { ArrowUpRight, Loader2, MapPin, Scissors } from 'lucide-react'
 import { apiUrl } from '@/lib/client/config'
 import { getSalonCache, setSalonCache } from '@/lib/client/salon-cache'
+import {
+  brandingToTenant,
+  type SalonPublicBranding,
+} from '@/lib/client/salon-branding'
 import { parseApiError, useTenantBranding, useTenantFavicon } from '@/lib/client/useTenant'
 import type { TenantBranding } from '@/lib/client/useTenant'
 import { slimSessionUser } from '@/lib/auth'
 
 type ClientAuthProps = {
   mode: 'login' | 'register'
+  /** Marca já resolvida no SSR — evita flash do MeuCorteJá. */
+  initialBranding?: SalonPublicBranding | null
 }
 
-export default function ClientAuthPage({ mode }: ClientAuthProps) {
+export default function ClientAuthPage({ mode, initialBranding = null }: ClientAuthProps) {
   const params = useParams<{ salonSlug?: string }>()
   const salonSlug = params?.salonSlug
   const router = useRouter()
@@ -23,8 +29,13 @@ export default function ClientAuthPage({ mode }: ClientAuthProps) {
     salon?: { name?: string; address?: string }
   } | null
 
-  const [tenant, setTenant] = useState<TenantBranding | null>(cachedSalon?.tenant ?? null)
-  const [salonName, setSalonName] = useState(cachedSalon?.salon?.name ?? '')
+  const ssrTenant = initialBranding ? brandingToTenant(initialBranding) : null
+  const [tenant, setTenant] = useState<TenantBranding | null>(
+    cachedSalon?.tenant ?? ssrTenant,
+  )
+  const [salonName, setSalonName] = useState(
+    cachedSalon?.salon?.name ?? initialBranding?.salonName ?? '',
+  )
   const [salonAddress, setSalonAddress] = useState(cachedSalon?.salon?.address ?? '')
   const [billingLocked, setBillingLocked] = useState(false)
   const [billingMessage, setBillingMessage] = useState('')
@@ -34,8 +45,11 @@ export default function ClientAuthPage({ mode }: ClientAuthProps) {
   const [success, setSuccess] = useState('')
   const [loading, setLoading] = useState(false)
 
-  const { brandName, primaryColor, logoUrl, faviconUrl } = useTenantBranding(tenant)
-  const accent = primaryColor || '#d5a85c'
+  const { brandName, primaryColor, logoUrl, faviconUrl } = useTenantBranding(tenant, {
+    salonContext: Boolean(salonSlug),
+    fallbackBrandName: initialBranding?.brandName || initialBranding?.salonName || '',
+  })
+  const accent = primaryColor || initialBranding?.primaryColor || '#d5a85c'
   useTenantFavicon(faviconUrl || logoUrl || null)
 
   const publicSalonPath = salonSlug ? `/app/${salonSlug}` : '/'
@@ -172,14 +186,19 @@ export default function ClientAuthPage({ mode }: ClientAuthProps) {
         <div className="mb-8 flex items-center gap-4">
           <div className="flex h-14 w-14 items-center justify-center overflow-hidden border border-[var(--brand)]/60 bg-[var(--brand)]/10 text-[var(--brand)]">
             {logoUrl ? (
-              <img src={logoUrl} alt={`Logo ${brandName}`} className="h-full w-full object-cover" />
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={logoUrl} alt={brandName ? `Logo ${brandName}` : 'Logo'} className="h-full w-full object-cover" />
+            ) : salonSlug && !tenant ? (
+              <span className="h-6 w-6 animate-pulse rounded bg-[var(--brand)]/30" />
             ) : (
               <Scissors className="h-6 w-6 -rotate-45" strokeWidth={1.5} />
             )}
           </div>
           <div>
             <p className="mb-1 text-[10px] font-semibold tracking-[0.3em] text-[var(--brand)]">AGENDA ONLINE</p>
-            <p className="font-display text-xl tracking-wide text-[#f5f5f4]">{brandName}</p>
+            <p className="font-display text-xl tracking-wide text-[#f5f5f4]">
+              {brandName || (salonSlug ? 'Carregando…' : 'MeuCorteJá')}
+            </p>
           </div>
         </div>
 
