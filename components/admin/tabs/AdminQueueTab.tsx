@@ -33,6 +33,7 @@ import {
   resumeQueueSession,
   skipQueueEntry,
   startNextInQueue,
+  updateMyAttendanceMode,
   updateSalon,
 } from '@/lib/admin/api'
 import { isEffectiveQueueMode } from '@/lib/admin/attendance-mode'
@@ -199,6 +200,7 @@ export default function AdminQueueTab({
   const [working, setWorking] = useState(false)
   const [walkInOpen, setWalkInOpen] = useState(false)
   const [walkInName, setWalkInName] = useState('')
+  const [walkInPhone, setWalkInPhone] = useState('')
   const [walkInServiceIds, setWalkInServiceIds] = useState<string[]>([])
   const [checkoutApt, setCheckoutApt] = useState<Appointment | null>(null)
   const [checkoutAction, setCheckoutAction] = useState<'complete' | 'completeAndNext' | null>(null)
@@ -207,6 +209,7 @@ export default function AdminQueueTab({
   const [settingsOpenTime, setSettingsOpenTime] = useState('09:00')
   const [settingsCutoff, setSettingsCutoff] = useState('19:00')
   const [settingsMaxWaiting, setSettingsMaxWaiting] = useState('')
+  const [attendanceFixing, setAttendanceFixing] = useState(false)
   const autoFinishTriggeredRef = useRef<string | null>(null)
 
   const selectedProfessional = useMemo(
@@ -446,15 +449,23 @@ export default function AdminQueueTab({
       )
       return
     }
+    const phoneDigits = walkInPhone.replace(/\D/g, '')
+    if (phoneDigits && (phoneDigits.length < 10 || phoneDigits.length > 13)) {
+      setError('Telefone inválido. Use DDD + número, ou deixe em branco.')
+      return
+    }
     setWorking(true)
+    setError('')
     try {
       await addWalkInToQueue(session.id, {
         name: walkInName.trim(),
+        ...(phoneDigits ? { phone: phoneDigits } : {}),
         serviceIds: walkInServiceIds,
         serviceId: walkInServiceIds[0],
       })
       setWalkInOpen(false)
       setWalkInName('')
+      setWalkInPhone('')
       await loadSession(selectedProf)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao adicionar na fila.')
@@ -627,8 +638,12 @@ export default function AdminQueueTab({
               </h3>
               <p className={`mb-6 max-w-md text-sm ${lightMode ? 'text-gray-500' : 'text-slate-400'}`}>
                 {isSelfSelected
-                  ? 'Seu Meu Link está em agendamento. Para abrir a sua fila, escolha “Fila dinâmica” no Meu Link — isso não altera o padrão do salão nem o link dos outros.'
-                  : 'O profissional selecionado está em agenda com horário. Escolha outro barbeiro com “· fila” ou peça que ele altere a modalidade no próprio Meu Link.'}
+                  ? salon.queueMode
+                    ? 'O salão já está em fila dinâmica, mas o seu Meu Link está em “Somente Agendamento” e sobrescreve o padrão. Volte para “Padrão do salão” (ou Fila dinâmica) no Meu Link — isso não muda a configuração do salão.'
+                    : 'Seu Meu Link está em agendamento. Para abrir a sua fila, escolha “Fila dinâmica” no Meu Link — isso não altera o padrão do salão nem o link dos outros.'
+                  : salon.queueMode
+                    ? 'O salão está em fila, mas este profissional escolheu agenda no Meu Link e sobrescreve o padrão. Escolha outro com “· fila” ou peça que ele volte ao padrão do salão.'
+                    : 'O profissional selecionado está em agenda com horário. Escolha outro barbeiro com “· fila” ou peça que ele altere a modalidade no próprio Meu Link.'}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {canManageQueueSettings ? (
@@ -644,6 +659,36 @@ export default function AdminQueueTab({
                     <Settings className="size-4" />
                     Configurações
                   </button>
+                ) : null}
+                {isSelfSelected && salon.queueMode ? (
+                  <AdminButton
+                    type="button"
+                    disabled={attendanceFixing}
+                    onClick={() => {
+                      void (async () => {
+                        setAttendanceFixing(true)
+                        setError('')
+                        try {
+                          await updateMyAttendanceMode('INHERIT')
+                          setProfessionals((current) =>
+                            current.map((pro) =>
+                              pro.id === selectedProf ? { ...pro, attendanceMode: 'INHERIT' } : pro,
+                            ),
+                          )
+                        } catch (err) {
+                          setError(
+                            err instanceof Error
+                              ? err.message
+                              : 'Não foi possível voltar ao padrão do salão.',
+                          )
+                        } finally {
+                          setAttendanceFixing(false)
+                        }
+                      })()
+                    }}
+                  >
+                    {attendanceFixing ? 'Aplicando…' : 'Seguir padrão do salão'}
+                  </AdminButton>
                 ) : null}
                 {isSelfSelected && onOpenMyLink ? (
                   <AdminButton type="button" onClick={onOpenMyLink}>
@@ -813,11 +858,38 @@ export default function AdminQueueTab({
       ) : null}
 
       {walkInOpen ? (
-        <AdminModal title="Adicionar na Fila" onClose={() => setWalkInOpen(false)} lightMode={lightMode}>
+        <AdminModal
+          title="Adicionar na Fila"
+          onClose={() => {
+            setWalkInOpen(false)
+            setWalkInPhone('')
+          }}
+          lightMode={lightMode}
+        >
           <div className="space-y-3">
             <div>
               <label className={labelClass(lightMode)}>Nome do cliente</label>
-              <input value={walkInName} onChange={(e) => setWalkInName(e.target.value)} className={inputClass(lightMode)} />
+              <input
+                value={walkInName}
+                onChange={(e) => setWalkInName(e.target.value)}
+                className={inputClass(lightMode)}
+                autoComplete="name"
+              />
+            </div>
+            <div>
+              <label className={labelClass(lightMode)}>WhatsApp (opcional)</label>
+              <input
+                type="tel"
+                value={walkInPhone}
+                onChange={(e) => setWalkInPhone(e.target.value)}
+                placeholder="(71) 99999-9999"
+                className={inputClass(lightMode)}
+                autoComplete="tel"
+              />
+              <p className={`mt-1 text-[11px] ${lightMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                Sem número: entra na fila normalmente. Com número: recebe avisos (entrou na fila, posição, próximo,
+                chamado).
+              </p>
             </div>
             <div>
               <label className={labelClass(lightMode)}>Serviços</label>
@@ -846,7 +918,14 @@ export default function AdminQueueTab({
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setWalkInOpen(false)} className="text-sm text-slate-500">
+              <button
+                type="button"
+                onClick={() => {
+                  setWalkInOpen(false)
+                  setWalkInPhone('')
+                }}
+                className="text-sm text-slate-500"
+              >
                 Cancelar
               </button>
               <AdminButton onClick={handleWalkIn} disabled={working}>
