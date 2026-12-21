@@ -1,6 +1,7 @@
 import { cache } from 'react'
 import type { Metadata } from 'next'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { API_BASE_URL } from '@/lib/config'
 
 export type SalonPublicBranding = {
   salonId: string
@@ -41,7 +42,7 @@ export function brandingToTenant(branding: SalonPublicBranding) {
 }
 
 function apiBase() {
-  return (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '')
+  return API_BASE_URL
 }
 
 /** SSR nunca pode ficar preso na API: sem resposta nesse prazo, a página renderiza sem marca. */

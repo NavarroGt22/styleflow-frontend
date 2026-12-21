@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isPlatformHost, platformBaseDomain } from '@/lib/client/domains'
+import { API_BASE_URL } from '@/lib/config'
 
 function requestHost(req: NextRequest): string {
   const raw =
@@ -65,7 +66,7 @@ function putSlugCache(host: string, slug: string) {
  * Usa /tenants/resolve-host (JSON mínimo) — NÃO usa queue/public (logo base64 mata o Edge).
  */
 async function resolveSalonSlug(host: string, pathSlug?: string | null): Promise<string | null> {
-  const apiBase = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '')
+  const apiBase = API_BASE_URL
   if (!apiBase) return pathSlug || null
 
   const cached = cachedSlug(host)

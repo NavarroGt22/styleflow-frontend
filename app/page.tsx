@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { headers } from 'next/headers'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { API_BASE_URL } from '@/lib/config'
 import { isClientAppCustomHost, isPlatformHost } from '@/lib/client/domains'
 import HostSalonRedirect from '@/components/client/HostSalonRedirect'
 
@@ -12,7 +13,7 @@ import HostSalonRedirect from '@/components/client/HostSalonRedirect'
  * - app.meucorteja.com → atalho /slug → /app/slug (middleware); raiz mostra instrução curta
  */
 async function resolveSalonSlugFromHost(host: string): Promise<string | null> {
-  const apiBase = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '')
+  const apiBase = API_BASE_URL
   if (!apiBase) return null
   try {
     const res = await fetch(
