@@ -5,7 +5,7 @@ import { toast } from '@/lib/client/toast';
 import { useParams, useRouter } from 'next/navigation';
 import { Clock, AlertCircle, Check, CheckCircle, CreditCard, Gift, QrCode, Store } from 'lucide-react';
 import { secureFetch as fetch } from '@/lib/client/api';
-import { useTenantBranding, useTenantFavicon, type TenantBranding } from '@/lib/client/useTenant';
+import { useTenantBranding, useTenantDocumentTitle, useTenantFavicon, type TenantBranding } from '@/lib/client/useTenant';
 import { PRODUCT_NAME, PRODUCT_NAME_UPPER } from '@/lib/brand';
 import { apiUrl, wsUrl } from '@/lib/client/config';
 import { isCustomDomainHost } from '@/lib/client/domains';
@@ -341,6 +341,7 @@ export default function PublicSalonPage({
     },
   );
   useTenantFavicon(faviconUrl || logoUrl || null);
+  useTenantDocumentTitle(brandName);
   // A cor do link é só desta página; sem ela, cai na cor da marca do tenant
   const primaryColor =
     (data?.salon?.bookingPrimaryColor as string | undefined) ||

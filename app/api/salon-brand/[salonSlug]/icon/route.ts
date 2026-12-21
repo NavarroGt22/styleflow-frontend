@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises'
 import path from 'path'
 import { NextResponse } from 'next/server'
-import { fetchSalonPublicBranding, parseDataUrl } from '@/lib/client/salon-branding'
+import { fetchSalonPublicBrandingResult, parseDataUrl } from '@/lib/client/salon-branding'
 
 export const runtime = 'nodejs'
 export const revalidate = 120
@@ -56,11 +56,11 @@ type Ctx = { params: Promise<{ salonSlug: string }> }
 /** Favicon HTTP do salão (WhatsApp/aba leem URL absoluta, não data:). */
 export async function GET(_req: Request, ctx: Ctx) {
   const { salonSlug } = await ctx.params
-  const branding = await fetchSalonPublicBranding(salonSlug)
+  const { branding, source } = await fetchSalonPublicBrandingResult(salonSlug)
   const src = branding?.faviconUrl || branding?.logoUrl
-  if (src) {
-    const fromBrand = await imageFromSrc(src)
-    if (fromBrand) return fromBrand
-  }
-  return defaultFavicon()
+  let res: NextResponse | null = null
+  if (src) res = await imageFromSrc(src)
+  if (!res) res = await defaultFavicon()
+  res.headers.set('X-Brand-Source', source)
+  return res
 }

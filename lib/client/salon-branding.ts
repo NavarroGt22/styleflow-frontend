@@ -47,30 +47,37 @@ function apiBase() {
 /** SSR nunca pode ficar preso na API: sem resposta nesse prazo, a página renderiza sem marca. */
 const BRANDING_TIMEOUT_MS = 3000
 
-async function loadSalonPublicBranding(slug: string): Promise<SalonPublicBranding | null> {
+export type SalonBrandingResult = {
+  branding: SalonPublicBranding | null
+  /** api | no-config | timeout | http_<status> | error_<nome> */
+  source: string
+}
+
+async function loadSalonPublicBranding(slug: string): Promise<SalonBrandingResult> {
   const base = apiBase()
-  if (!slug || !base) return null
+  if (!slug || !base) return { branding: null, source: 'no-config' }
 
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<null>((resolve) => {
+  const timeout = new Promise<SalonBrandingResult>((resolve) => {
     timer = setTimeout(() => {
       controller.abort()
-      resolve(null)
+      resolve({ branding: null, source: 'timeout' })
     }, BRANDING_TIMEOUT_MS)
   })
 
-  const request = (async () => {
+  const request = (async (): Promise<SalonBrandingResult> => {
     try {
       const res = await fetch(`${base}/api/v1/tenants/public-branding/${encodeURIComponent(slug)}`, {
         headers: { Accept: 'application/json' },
         cache: 'no-store',
         signal: controller.signal,
       })
-      if (!res.ok) return null
-      return (await res.json()) as SalonPublicBranding
-    } catch {
-      return null
+      if (!res.ok) return { branding: null, source: `http_${res.status}` }
+      return { branding: (await res.json()) as SalonPublicBranding, source: 'api' }
+    } catch (e) {
+      const name = e instanceof Error ? (e.cause as { code?: string } | undefined)?.code || e.name : 'unknown'
+      return { branding: null, source: `error_${name}` }
     }
   })()
 
@@ -81,11 +88,18 @@ async function loadSalonPublicBranding(slug: string): Promise<SalonPublicBrandin
   }
 }
 
-/** Branding público do salão (SSR / OG / favicon). Uma chamada por request (layout + metadata + page). */
-export const fetchSalonPublicBranding = cache(
-  (salonSlug: string): Promise<SalonPublicBranding | null> =>
+/** Branding + origem do resultado. Uma chamada por request (layout + metadata + page). */
+export const fetchSalonPublicBrandingResult = cache(
+  (salonSlug: string): Promise<SalonBrandingResult> =>
     loadSalonPublicBranding(salonSlug.toLowerCase().trim()),
 )
+
+/** Branding público do salão (SSR / OG / favicon). */
+export async function fetchSalonPublicBranding(
+  salonSlug: string,
+): Promise<SalonPublicBranding | null> {
+  return (await fetchSalonPublicBrandingResult(salonSlug)).branding
+}
 
 function absoluteSiteUrl(host?: string | null) {
   const h = (host || '').split(',')[0].trim().split(':')[0].toLowerCase()
@@ -112,7 +126,7 @@ export function salonBrandingMetadata(
 
   return {
     title: {
-      default: title,
+      absolute: title,
       template: `%s | ${title}`,
     },
     description,

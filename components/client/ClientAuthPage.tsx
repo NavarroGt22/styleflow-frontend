@@ -10,7 +10,7 @@ import {
   brandingToTenant,
   type SalonPublicBranding,
 } from '@/lib/client/salon-branding'
-import { parseApiError, useTenantBranding, useTenantFavicon } from '@/lib/client/useTenant'
+import { parseApiError, useTenantBranding, useTenantDocumentTitle, useTenantFavicon } from '@/lib/client/useTenant'
 import type { TenantBranding } from '@/lib/client/useTenant'
 import { slimSessionUser } from '@/lib/auth'
 
@@ -51,6 +51,7 @@ export default function ClientAuthPage({ mode, initialBranding = null }: ClientA
   })
   const accent = primaryColor || initialBranding?.primaryColor || '#d5a85c'
   useTenantFavicon(faviconUrl || logoUrl || null)
+  useTenantDocumentTitle(brandName)
 
   const publicSalonPath = salonSlug ? `/app/${salonSlug}` : '/'
   const loginPath = salonSlug ? `/app/${salonSlug}/login` : '/login'

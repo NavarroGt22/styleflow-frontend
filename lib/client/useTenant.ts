@@ -72,6 +72,14 @@ export function useTenantFavicon(iconUrl?: string | null, fallbackUrl = '/favico
   }, [iconUrl, fallbackUrl])
 }
 
+/** Título da aba com a marca do salão quando o SSR não conseguiu buscar o branding. */
+export function useTenantDocumentTitle(brandName?: string | null) {
+  useEffect(() => {
+    const name = brandName?.trim()
+    if (name && document.title !== name) document.title = name
+  }, [brandName])
+}
+
 export function getTenantBrandCss(primaryColor: string): string {
   return `
     :root { --brand-primary: ${primaryColor}; }

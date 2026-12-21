@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   return {
     ...meta,
-    title: branding.brandName,
+    title: { absolute: branding.brandName },
   }
 }
 
