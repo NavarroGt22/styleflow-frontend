@@ -1,5 +1,5 @@
-import Link from 'next/link'
 import { PRODUCT_NAME } from '@/lib/brand'
+import OfflineRetryButton from '@/components/OfflineRetryButton'
 
 export const metadata = {
   title: 'Offline',
@@ -15,12 +15,7 @@ export default function OfflinePage() {
         <p className="text-sm leading-relaxed text-slate-400">
           Sem conexão no momento. Assim que a internet voltar, toque para tentar de novo.
         </p>
-        <Link
-          href="/"
-          className="inline-flex h-11 items-center justify-center rounded-xl bg-slate-100 px-5 text-sm font-semibold text-slate-900"
-        >
-          Tentar novamente
-        </Link>
+        <OfflineRetryButton />
       </div>
     </main>
   )

@@ -82,6 +82,7 @@ async function resolveSalonSlug(host: string, pathSlug?: string | null): Promise
         'X-Custom-Host': host,
       },
       cache: 'no-store',
+      signal: AbortSignal.timeout(2500),
     })
     if (res.ok) {
       const data = (await res.json()) as { salonSlug?: string }

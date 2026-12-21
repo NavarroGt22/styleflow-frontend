@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { headers } from 'next/headers'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { isClientAppCustomHost, isPlatformHost } from '@/lib/client/domains'
+import HostSalonRedirect from '@/components/client/HostSalonRedirect'
 
 /**
  * Raiz do site.
@@ -19,6 +20,7 @@ async function resolveSalonSlugFromHost(host: string): Promise<string | null> {
       {
         headers: { Accept: 'application/json', 'X-Custom-Host': host },
         cache: 'no-store',
+        signal: AbortSignal.timeout(2500),
       }
     )
     if (!res.ok) return null
@@ -47,19 +49,7 @@ export default async function HomePage() {
     if (slug) {
       redirect(`/app/${slug}`)
     }
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-[#0b0d0e] px-6 text-slate-100">
-        <div className="w-full max-w-md text-center">
-          <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.3em] text-slate-500">
-            {PRODUCT_NAME}
-          </p>
-          <h1 className="font-serif text-3xl tracking-tight">Abrindo a barbearia…</h1>
-          <p className="mt-4 text-sm leading-6 text-slate-400">
-            Não encontramos o salão deste domínio. Confira o DNS ou o link que a barbearia enviou.
-          </p>
-        </div>
-      </main>
-    )
+    return <HostSalonRedirect />
   }
 
   // Plataforma: mensagem curta (cliente deve usar o domínio da barbearia ou /app/slug)

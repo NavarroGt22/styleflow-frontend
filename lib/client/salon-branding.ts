@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import type { Metadata } from 'next'
 import { PRODUCT_NAME } from '@/lib/brand'
 
@@ -43,25 +44,48 @@ function apiBase() {
   return (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '')
 }
 
-/** Branding público do salão (SSR / OG / favicon). */
-export async function fetchSalonPublicBranding(
-  salonSlug: string,
-): Promise<SalonPublicBranding | null> {
-  const slug = salonSlug.toLowerCase().trim()
+/** SSR nunca pode ficar preso na API: sem resposta nesse prazo, a página renderiza sem marca. */
+const BRANDING_TIMEOUT_MS = 3000
+
+async function loadSalonPublicBranding(slug: string): Promise<SalonPublicBranding | null> {
   const base = apiBase()
   if (!slug || !base) return null
 
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      resolve(null)
+    }, BRANDING_TIMEOUT_MS)
+  })
+
+  const request = (async () => {
+    try {
+      const res = await fetch(`${base}/api/v1/tenants/public-branding/${encodeURIComponent(slug)}`, {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+      if (!res.ok) return null
+      return (await res.json()) as SalonPublicBranding
+    } catch {
+      return null
+    }
+  })()
+
   try {
-    const res = await fetch(`${base}/api/v1/tenants/public-branding/${encodeURIComponent(slug)}`, {
-      headers: { Accept: 'application/json' },
-      next: { revalidate: 120 },
-    })
-    if (!res.ok) return null
-    return (await res.json()) as SalonPublicBranding
-  } catch {
-    return null
+    return await Promise.race([request, timeout])
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 }
+
+/** Branding público do salão (SSR / OG / favicon). Uma chamada por request (layout + metadata + page). */
+export const fetchSalonPublicBranding = cache(
+  (salonSlug: string): Promise<SalonPublicBranding | null> =>
+    loadSalonPublicBranding(salonSlug.toLowerCase().trim()),
+)
 
 function absoluteSiteUrl(host?: string | null) {
   const h = (host || '').split(',')[0].trim().split(':')[0].toLowerCase()
