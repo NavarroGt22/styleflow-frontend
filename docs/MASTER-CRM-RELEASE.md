@@ -125,7 +125,7 @@ SUPPORT_SESSION_SECRET=<segredo aleatório privado de pelo menos 32 bytes>
 NEXT_PUBLIC_USE_MOCK_ADMIN=false
 ```
 
-Preservar `NEXT_PUBLIC_API_URL` atual, que aponta para a origem da API usada pelo painel normal. Os valores de origem acima não têm path; bases da API terminam em `/api/v1`. O proxy deve preservar o Host público. `SUPPORT_ALLOWED_GESTAO_ORIGIN`, apesar do nome histórico, agora é a própria origem do Master. Nenhuma variável privada ganha prefixo `NEXT_PUBLIC_`.
+Preservar `NEXT_PUBLIC_API_URL` atual, que aponta para a origem da API usada pelo painel normal. Ele deve conter somente a origem, sem `/api/v1`; o frontend adiciona esse prefixo internamente. Os valores de origem acima não têm path; bases da API terminam em `/api/v1`. O proxy deve preservar o Host público. `SUPPORT_ALLOWED_GESTAO_ORIGIN`, apesar do nome histórico, agora é a própria origem do Master. Nenhuma variável privada ganha prefixo `NEXT_PUBLIC_`. A referência completa das variáveis públicas e do roteamento white-label fica em [Configuração runtime do frontend](FRONTEND-RUNTIME-CONFIG.md).
 
 Publicar no mesmo projeto Vercel o commit do frontend desta entrega. As configurações do backend não são copiadas automaticamente para o Vercel. Validar o login normal de uma conta de teste ainda com o módulo desligado.
 
