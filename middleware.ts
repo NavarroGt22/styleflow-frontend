@@ -139,6 +139,7 @@ export async function middleware(req: NextRequest) {
     if (
       pathname.startsWith('/admin') ||
       pathname.startsWith('/login') ||
+      pathname === '/cadastro' ||
       pathname.startsWith('/platform')
     ) {
       return NextResponse.next()

@@ -15,7 +15,13 @@ import {
 } from '@/lib/client/salon-branding';
 import { getClientGeolocation } from '@/lib/client/geolocation';
 import BookingDateTimePicker from '@/components/client/BookingDateTimePicker';
-import { ClientSalonError, ClientSalonLoading, clientBrandStyles } from '@/components/client/ClientSalonShell';
+import {
+  ClientSalonBlocked,
+  ClientSalonError,
+  ClientSalonLoading,
+  SALON_UNAVAILABLE_MESSAGE,
+  clientBrandStyles,
+} from '@/components/client/ClientSalonShell';
 import { ClientTopBar } from '@/components/client/ClientTopBar';
 import ClientProfileSheet from '@/components/client/ClientProfileSheet';
 import ClientPlansSheet from '@/components/client/ClientPlansSheet';
@@ -220,6 +226,7 @@ export default function PublicSalonPage({
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [billingLocked, setBillingLocked] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(() => readClientSession());
   const [profileOpen, setProfileOpen] = useState(false);
   const [loyalty, setLoyalty] = useState<any>(null);
@@ -453,7 +460,9 @@ export default function PublicSalonPage({
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         if (res.status === 402 || body.code === 'BILLING_LOCKED') {
-          throw new Error('Este salão está temporariamente indisponível. Tente novamente mais tarde.')
+          setBillingLocked(true);
+          setError(SALON_UNAVAILABLE_MESSAGE);
+          return;
         }
         if (res.status === 404) {
           throw new Error('Fila pública ou estabelecimento não disponível.');
@@ -463,6 +472,7 @@ export default function PublicSalonPage({
       const json = await res.json();
       setData(json);
       setSalonCache(salonSlug, json);
+      setBillingLocked(false);
       setError(null);
     } catch (err: any) {
       console.error(err);
@@ -1709,6 +1719,10 @@ export default function PublicSalonPage({
         }
       />
     );
+  }
+
+  if (billingLocked) {
+    return <ClientSalonBlocked />;
   }
 
   if (error || !data) {

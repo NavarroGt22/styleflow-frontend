@@ -60,7 +60,7 @@ function upsertFaviconLink(rel: string, href: string, type: string) {
   link.type = type
 }
 
-export function useTenantFavicon(iconUrl?: string | null, fallbackUrl = '/favicon.svg?v=meucorteja') {
+export function useTenantFavicon(iconUrl?: string | null, fallbackUrl = '/favicon.svg?v=meucorteja2') {
   useEffect(() => {
     const href = iconUrl || fallbackUrl
     const lowerHref = href.toLowerCase()

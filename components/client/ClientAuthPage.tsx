@@ -13,6 +13,7 @@ import {
 import { parseApiError, useTenantBranding, useTenantDocumentTitle, useTenantFavicon } from '@/lib/client/useTenant'
 import type { TenantBranding } from '@/lib/client/useTenant'
 import { slimSessionUser } from '@/lib/auth'
+import { ClientSalonBlocked } from '@/components/client/ClientSalonShell'
 
 type ClientAuthProps = {
   mode: 'login' | 'register'
@@ -38,7 +39,6 @@ export default function ClientAuthPage({ mode, initialBranding = null }: ClientA
   )
   const [salonAddress, setSalonAddress] = useState(cachedSalon?.salon?.address ?? '')
   const [billingLocked, setBillingLocked] = useState(false)
-  const [billingMessage, setBillingMessage] = useState('')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [error, setError] = useState('')
@@ -71,13 +71,12 @@ export default function ClientAuthPage({ mode, initialBranding = null }: ClientA
       try {
         const url = salonSlug ? apiUrl(`/queue/public/${salonSlug}`) : apiUrl('/queue/public')
         const res = await fetch(url, { headers: { 'X-Custom-Host': window.location.host } })
-        if (res.status === 402) {
+        if (res.status === 402 || res.status === 403) {
           const body = await res.json().catch(() => ({}))
-          setBillingLocked(true)
-          setBillingMessage(
-            body.error || 'Este salão está temporariamente indisponível. Tente novamente mais tarde.'
-          )
-          return
+          if (res.status === 402 || body.code === 'BILLING_LOCKED') {
+            setBillingLocked(true)
+            return
+          }
         }
         if (!res.ok) return
         const json = await res.json()
@@ -163,16 +162,7 @@ export default function ClientAuthPage({ mode, initialBranding = null }: ClientA
   const isLogin = mode === 'login'
 
   if (billingLocked) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-[#0b0d0e] px-5 py-8 text-[#f5f5f4]">
-        <div className="w-full max-w-md rounded-2xl border border-red-500/20 bg-[#1d2a3e] p-8 text-center">
-          <h1 className="mb-2 text-xl font-bold">Salão indisponível</h1>
-          <p className="text-sm text-slate-400">
-            {billingMessage || 'Este salão está temporariamente indisponível. Tente novamente mais tarde.'}
-          </p>
-        </div>
-      </main>
-    )
+    return <ClientSalonBlocked />
   }
 
   return (

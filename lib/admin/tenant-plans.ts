@@ -4,14 +4,14 @@ export const TENANT_LEVEL_LABELS: Record<TenantLevel, string> = {
   FREE: 'Grátis',
   BASIC: 'Básico',
   PRO: 'Pro',
-  ENTERPRISE: 'Enterprise',
+  ENTERPRISE: 'Empresa',
 }
 
 export const TENANT_LEVEL_FEES: Record<TenantLevel, number> = {
   FREE: 0,
   BASIC: 99,
-  PRO: 199,
-  ENTERPRISE: 499,
+  PRO: 110,
+  ENTERPRISE: 250,
 }
 
 export const TENANT_LEVEL_COLORS: Record<TenantLevel, string> = {

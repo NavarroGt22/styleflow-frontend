@@ -3,7 +3,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Lock } from 'lucide-react'
-import { getSessionUser, userCanAccessSalon, clearSession, isAdminSessionExpired } from '@/lib/auth'
+import {
+  getSessionUser,
+  userCanAccessSalon,
+  clearSession,
+  isAdminSessionExpired,
+  type SessionUser,
+} from '@/lib/auth'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { isAdminCustomHost, isPlatformHost } from '@/lib/client/domains'
 import { apiUrl } from '@/lib/config'
@@ -35,6 +41,11 @@ async function fetchHostTenant(host: string): Promise<HostTenant | null> {
     }
   }
   return null
+}
+
+/** Dono bloqueado passa: o AdminBillingGate mostra a tela de pagamento PIX. */
+function isStaffLockedOut(user: SessionUser): boolean {
+  return (user.role === 'PROFESSIONAL' || user.role === 'RECEPTIONIST') && Boolean(user.tenant?.adminLocked)
 }
 
 export default function AdminAuthGuard({ salonSlug, children }: Props) {
@@ -93,10 +104,7 @@ export default function AdminAuthGuard({ salonSlug, children }: Props) {
           return
         }
 
-        setBillingLocked(
-          (user.role === 'OWNER' || user.role === 'PROFESSIONAL' || user.role === 'RECEPTIONIST') &&
-            Boolean(user.tenant?.adminLocked),
-        )
+        setBillingLocked(isStaffLockedOut(user))
         setReady(true)
         return
       }
@@ -112,10 +120,7 @@ export default function AdminAuthGuard({ salonSlug, children }: Props) {
         return
       }
 
-      const locked =
-        (user.role === 'OWNER' || user.role === 'PROFESSIONAL' || user.role === 'RECEPTIONIST') &&
-          Boolean(user.tenant?.adminLocked)
-      setBillingLocked(locked)
+      setBillingLocked(isStaffLockedOut(user))
       setReady(true)
     }
 
@@ -158,7 +163,7 @@ export default function AdminAuthGuard({ salonSlug, children }: Props) {
           </div>
           <h1 className="text-xl font-bold">Painel temporariamente bloqueado</h1>
           <p className="text-sm text-slate-400">
-            O pagamento da plataforma está em atraso. Peça ao suporte {PRODUCT_NAME} para liberar o acesso no Super Admin.
+            O pagamento da plataforma está pendente. Peça ao responsável pela barbearia para regularizar o acesso ou fale com o suporte {PRODUCT_NAME}.
           </p>
           <p className="text-sm text-slate-300">
             Contato:{' '}

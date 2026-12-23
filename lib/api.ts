@@ -1,5 +1,6 @@
 import { apiUrl } from '@/lib/config'
 import { clearSession, getSessionToken, isAdminSessionExpired, redirectToAdminLogin } from './auth'
+import { detectBillingLock } from './admin/billing-lock'
 
 const LOCALHOST_DEV_TOKEN = 'localhost-dev-token'
 
@@ -19,6 +20,8 @@ export async function authFetch(path: string, options: RequestInit = {}): Promis
   }
 
   const response = await fetch(apiUrl(path), { ...options, headers })
+
+  if (typeof window !== 'undefined') await detectBillingLock(response)
 
   if (response.status === 401 && typeof window !== 'undefined' && !isLocalhostDevSession) {
     clearSession()

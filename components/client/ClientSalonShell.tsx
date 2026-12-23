@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, Clock } from 'lucide-react'
 
 type Props = {
   accent?: string
@@ -50,6 +50,28 @@ export function ClientSalonError({
         >
           Tentar novamente
         </button>
+      </div>
+    </div>
+  )
+}
+
+export const SALON_UNAVAILABLE_MESSAGE = 'Esta barbearia está temporariamente indisponível.'
+
+/** Barbearia bloqueada por cobrança (API code BILLING_LOCKED): tela amigável, sem cara de erro. */
+export function ClientSalonBlocked({ accent = '#D4B77A' }: { accent?: string }) {
+  return (
+    <div
+      className="flex min-h-screen items-center justify-center bg-[#101B2D] p-4"
+      style={{ '--brand': accent } as React.CSSProperties}
+    >
+      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#1d2a3e] p-8 text-center shadow-xl">
+        <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#D4B77A]/10 text-[#D4B77A]">
+          <Clock size={30} />
+        </div>
+        <h2 className="mb-2 text-xl font-bold text-[#F7F4EE]">{SALON_UNAVAILABLE_MESSAGE}</h2>
+        <p className="text-sm leading-relaxed text-[#A8B2C1]">
+          Tente novamente mais tarde ou fale diretamente com a barbearia.
+        </p>
       </div>
     </div>
   )
