@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CalendarX2,
   Camera,
+  CircleHelp,
   Contact,
   DollarSign,
   Link2,
@@ -50,6 +51,7 @@ import AdminQueueTab from './tabs/AdminQueueTab'
 import AdminSalonTab from './tabs/AdminSalonTab'
 import AdminClientsTab from './tabs/AdminClientsTab'
 import AdminCrmTab from './tabs/AdminCrmTab'
+import AdminHelpTab from './tabs/AdminHelpTab'
 import AdminMyLinkPanel from './AdminMyLinkPanel'
 import AdminPageShell from './AdminPageShell'
 import type { AdminTab, AdminDashboardProps } from '@/lib/admin/types'
@@ -74,9 +76,10 @@ const tabs: { id: AdminTab; label: string; icon: typeof Scissors; ownerOnly?: bo
   { id: 'fila', label: 'Fila Dinâmica', icon: Timer },
   { id: 'crm', label: 'CRM', icon: BriefcaseBusiness },
   { id: 'salao', label: 'Salão', icon: Store, ownerOnly: true },
+  { id: 'ajuda', label: 'Ajuda', icon: CircleHelp },
 ]
 
-const RECEPTIONIST_TAB_IDS = new Set<AdminTab>(['agenda', 'fila'])
+const RECEPTIONIST_TAB_IDS = new Set<AdminTab>(['agenda', 'fila', 'ajuda'])
 
 function resolveBrandColor(options: {
   prop?: string
@@ -693,6 +696,15 @@ export default function AdminDashboard({
                     salonId={resolvedSalonId}
                     lightMode={lightMode}
                     initialSalonSubTab={salonSubTab}
+                  />
+                )}
+                {activeTab === 'ajuda' && canRenderTab('ajuda') && (
+                  <AdminHelpTab
+                    lightMode={lightMode}
+                    visibleTabIds={visibleTabs.map((tab) => tab.id)}
+                    canOpenMyLink={canOpenMyLink}
+                    onNavigateTab={handleNavigateTab}
+                    onOpenMyLink={() => setMyLinkOpen(true)}
                   />
                 )}
               </>

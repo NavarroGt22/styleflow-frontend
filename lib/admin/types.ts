@@ -11,6 +11,7 @@ export type AdminTab =
   | 'clientes'
   | 'crm'
   | 'assinaturas'
+  | 'ajuda'
 
 export type Product = {
   id: string
