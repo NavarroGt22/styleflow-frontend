@@ -39,8 +39,14 @@ import {
 import { isEffectiveQueueMode } from '@/lib/admin/attendance-mode'
 import { getSessionUser } from '@/lib/auth'
 
+/** Data civil da fila em America/Sao_Paulo. toISOString() vira o dia seguinte depois das 21h. */
 function localToday() {
-  return new Date().toISOString().slice(0, 10)
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
 }
 
 function entryName(entry: QueueEntry) {
